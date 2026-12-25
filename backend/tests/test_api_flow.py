@@ -142,8 +142,11 @@ def test_full_demo_flow(client, settings):
 
 def test_stale_workflow_and_reject_and_out_of_scope(client, settings):
     loop_response = client.post("/api/analyze", json={"workflow_id": "wf_loop"})
-    assert loop_response.status_code == 422
-    assert loop_response.json()["error"]["code"] == "OUT_OF_SCOPE"
+    assert loop_response.status_code == 200
+    loop_analysis = loop_response.json()
+    assert loop_analysis["loop_nodes"], "cycles are flagged, not blocking"
+    assert loop_analysis["score"] is not None
+    assert loop_analysis["warnings"]
 
     dead = client.post("/api/analyze", json={"workflow_id": "wf_dead_node"}).json()
     dead_findings = [f for f in dead["findings"] if f["type"] == "DEAD_NODE"]

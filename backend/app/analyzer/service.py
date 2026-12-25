@@ -43,12 +43,15 @@ def graph_payload(workflow: dict, findings: list[Finding]) -> tuple[list[GraphNo
     edges: list[GraphEdge] = []
     for source, outputs in (workflow.get("connections") or {}).items():
         seen: set[str] = set()
-        for branch in (outputs or {}).get("main", []) or []:
-            for edge in branch or []:
-                target = edge.get("node")
-                if target and (source, target) not in seen:
-                    seen.add((source, target))
-                    edges.append(GraphEdge(source=source, target=target))
+        for branches in (outputs or {}).values():
+            if not isinstance(branches, list):
+                continue
+            for branch in branches or []:
+                for edge in branch or []:
+                    target = edge.get("node") if isinstance(edge, dict) else None
+                    if target and (source, target) not in seen:
+                        seen.add((source, target))
+                        edges.append(GraphEdge(source=source, target=target))
     return graph_nodes, edges
 
 

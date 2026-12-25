@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.errors import PatchApplyError
-from app.graph import version_marker
+from app.graph import cycle_nodes, version_marker
 from app.models.core import Finding, FindingType
 from app.models.patch import Patch, PatchOp
 from app.patches.ops import apply_patch_ops, validate_patched_workflow
@@ -42,10 +42,13 @@ def build_patch(
 ) -> Patch:
     """Build and validate a patch from findings; merge_groups overrides the default merge sets."""
     ops: list[PatchOp] = []
+    loop_nodes = set(cycle_nodes(workflow))
 
     # DEDUPE: remove duplicate LLM nodes and redirect to the surviving node.
     for finding in findings:
         if finding.type != FindingType.DUPLICATE_LLM or len(finding.nodes) < 2:
+            continue
+        if any(name in loop_nodes for name in finding.nodes):
             continue
         survivor, duplicates = finding.nodes[0], finding.nodes[1:]
         for duplicate in duplicates:
@@ -54,7 +57,7 @@ def build_patch(
             ops.append(PatchOp(op="remove_node", node=duplicate, redirect_to=survivor))
             ops.append(PatchOp(op="rewrite_refs", **{"from": duplicate, "to": survivor}))
 
-    # CONSOLIDATE: merge related LLM nodes into one structured call.
+    # CONSOLIDATE: merge related LLM nodes into one structured call (loop nodes stay untouched).
     if strategy == "consolidate":
         groups = merge_groups
         if groups is None:
@@ -65,7 +68,7 @@ def build_patch(
             ]
         existing = {node["name"] for node in workflow.get("nodes", [])}
         for group in groups:
-            members = [name for name in group if name in existing]
+            members = [name for name in group if name in existing and name not in loop_nodes]
             if len(members) < 2:
                 continue
             new_name = "+".join(members)

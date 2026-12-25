@@ -13,11 +13,10 @@ from app.config import Settings
 from app.errors import (
     ApprovalRequiredError,
     NotFoundError,
-    OutOfScopeError,
     PatchApplyError,
     ValidationError,
 )
-from app.graph import check_scope, compile_graph, hidden_references, version_marker
+from app.graph import cycle_nodes, hidden_references, version_marker
 from app.models.core import (
     AnalysisResponse,
     ConnectResponse,
@@ -82,6 +81,8 @@ class AnalysisContext:
     note: str = ""
     version: str = ""
     traces: list = field(default_factory=list)
+    loop_nodes: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
 
 
 class EntropyAIService:
@@ -177,20 +178,14 @@ class EntropyAIService:
         original = self.source.get_workflow(workflow_id)
         redacted = redact_data(original)
         workflow_name = str(original.get("name", workflow_id))
-        graph = compile_graph(redacted)
-        scope = check_scope(graph)
-        if scope != "OK":
-            nodes, edges = graph_payload(redacted, [])
-            return AnalysisContext(
-                workflow_id=workflow_id,
-                workflow_name=workflow_name,
-                original=original,
-                redacted=redacted,
-                scope_status=scope,
-                nodes=nodes,
-                edges=edges,
-                trace_source=self.settings.trace_mode,
-                version=version_marker(redacted),
+        loop_nodes = cycle_nodes(redacted)
+        warnings: list[str] = []
+        if loop_nodes:
+            preview = ", ".join(loop_nodes[:5]) + ("..." if len(loop_nodes) > 5 else "")
+            warnings.append(
+                f"Loop detected involving {len(loop_nodes)} node(s) ({preview}). The workflow is "
+                "still scored and safe patches are suggested; loop nodes are excluded from merge "
+                "and dedupe operations."
             )
         trace_result = load_traces(self.settings, self.source, workflow_id, redacted)
         findings, score, metrics = analyze_workflow(
@@ -206,7 +201,7 @@ class EntropyAIService:
             workflow_name=workflow_name,
             original=original,
             redacted=redacted,
-            scope_status=scope,
+            scope_status="OK",
             findings=findings,
             score=score,
             metrics=metrics,
@@ -216,6 +211,8 @@ class EntropyAIService:
             note=trace_result.note,
             version=version_marker(redacted),
             traces=trace_result.traces,
+            loop_nodes=loop_nodes,
+            warnings=warnings,
         )
 
     def _fixtures_for(
@@ -255,13 +252,10 @@ class EntropyAIService:
             replay_mode=self.settings.replay_mode,
             version_marker=context.version,
             created_at=now,
+            loop_nodes=context.loop_nodes,
+            warnings=context.warnings,
         )
         self.store.save_analysis(response.model_dump())
-        if context.scope_status != "OK":
-            raise OutOfScopeError(
-                "Workflow has loops/cycles and is out of scope; no patches proposed",
-                details={"analysis_id": analysis_id, "workflow_id": context.workflow_id},
-            )
         return response
 
     def get_workflow_detail(self, workflow_id: str) -> WorkflowDetailResponse:
@@ -279,6 +273,8 @@ class EntropyAIService:
             trace_source=context.trace_source,
             source_mode=self.settings.source_mode,
             created_at=utc_now(),
+            loop_nodes=context.loop_nodes,
+            warnings=context.warnings,
         )
 
     def get_analysis(self, analysis_id: str) -> AnalysisResponse:
@@ -305,8 +301,6 @@ class EntropyAIService:
     def propose_patch(self, request: PatchProposalRequest) -> ProposePatchResponse:
         """Generate and store the initial patch for a workflow from its analysis."""
         analysis = self._resolve_analysis(request.workflow_id, request.analysis_id)
-        if analysis.get("scope_status") != "OK":
-            raise OutOfScopeError(details={"analysis_id": analysis.get("analysis_id")})
         context = self._context_from_stored(analysis)
         findings = [Finding.model_validate(item) for item in analysis["findings"]]
         score_before = ScoreBreakdown.model_validate(analysis["score"])
@@ -339,8 +333,6 @@ class EntropyAIService:
     def sandbox_estimate(self, request: SandboxRequest) -> SandboxEstimate:
         """Return a formula-only what-if estimate (labeled Estimated, not tested)."""
         analysis = self._resolve_analysis(request.workflow_id, request.analysis_id)
-        if analysis.get("scope_status") != "OK":
-            raise OutOfScopeError(details={"analysis_id": analysis.get("analysis_id")})
         context = self._context_from_stored(analysis)
         findings = [Finding.model_validate(item) for item in analysis["findings"]]
         score_before = ScoreBreakdown.model_validate(analysis["score"])
@@ -560,8 +552,6 @@ class EntropyAIService:
     def run_validator(self, workflow_id: str = "wf_recruitment") -> ValidatorRunResponse:
         """Run the 10 bad-patch validator suite and store the honest result."""
         context = self._build_context(workflow_id)
-        if context.scope_status != "OK":
-            raise OutOfScopeError(details={"workflow_id": workflow_id})
         fixtures = self._fixtures_for(
             workflow_id, context.redacted, context.traces, context.trace_source
         )

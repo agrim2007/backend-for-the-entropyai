@@ -44,8 +44,8 @@ function mapWorkflow(meta,detail){
   var edges=(detail.edges||[]).map(function(e){return {from:e.source,to:e.target}});
   return {
     id:meta.id,name:meta.name||detail.name,createdAt:meta.updated_at||detail.created_at||vd(),
-    scope:detail.scope_status==="OK"?"IN_SCOPE":"OUT_OF_SCOPE",
-    scopeReason:detail.scope_status==="OK"?undefined:"Non-acyclic workflow: patch proposals are out of scope.",
+    scope:"IN_SCOPE",
+    loopNodes:detail.loop_nodes||[],warnings:detail.warnings||[],
     source:meta.id==="wf_recruitment"?"offline_snapshot":"imported",graph:{nodes:nodes,edges:edges},
     isExample:meta.id==="wf_recruitment",redactedCount:0,version:meta.version_marker||detail.version_marker||"",
     score:detail.score||null,findings:detail.findings||[],trace_source:detail.trace_source||"",active:!!meta.active
@@ -305,11 +305,11 @@ key: ${d.params.outputKey}`}),(0,Ge.jsx)("rect",{width:Wn,height:an,rx:5,fill:y?
   var errState=xd.useState(""),err=errState[0],setErr=errState[1];
   var focusState=xd.useState(""),focus=focusState[0],setFocus=focusState[1];
   if(!wf)return q.jsx(qi,{});
-  var out=wf.scope==="OUT_OF_SCOPE";
-  var cyc=out?pl(wf.graph).cyclic_nodes:[];
-  var marks=out?Object.fromEntries(cyc.map(function(n){return [n,{tone:"cycle",tag:"cycle / blocked"}]})):window.__entropy.marks(wf);
+  var loopNodes=wf.loopNodes||[];
   var findings=wf.findings||[];
   var score=wf.score;
+  var marks=window.__entropy.marks(wf);
+  (loopNodes||[]).forEach(function(n){if(!marks[n])marks[n]={tone:"cycle",tag:"loop node (excluded from merge/dedupe)"}});
   var highlight=focus?((findings.find(function(f){return f.id===focus})||{}).nodes||[]):undefined;
   var runs=st.runs.filter(function(r){return r.workflowId===wf.id});
   var create=function(){
@@ -320,7 +320,8 @@ key: ${d.params.outputKey}`}),(0,Ge.jsx)("rect",{width:Wn,height:an,rx:5,fill:y?
     q.jsxs("div",{className:"page-intro",children:[
       q.jsxs("div",{className:"breadcrumb",children:[q.jsx($e,{to:"/",children:"Dashboard"})," / ",q.jsx("span",{"aria-current":"page",children:"Snapshot"})]}),
       q.jsxs("div",{className:"flex flex-wrap gap-2",children:[
-        q.jsx(Ce,{tone:out?"red":"green",children:wf.scope}),
+        q.jsx(Ce,{tone:"green",children:"IN_SCOPE"}),
+        loopNodes.length>0&&q.jsx(Ce,{tone:"amber",children:"loop detected"}),
         q.jsx(Ce,{children:wf.source==="offline_snapshot"?"n8n · cached snapshot":"n8n · backend source"}),
         q.jsxs(Ce,{children:["base version ",wf.version||"—"]}),
         q.jsx(Ce,{children:wf.isExample?"Demo workflow":"Imported workflow"})
@@ -328,12 +329,14 @@ key: ${d.params.outputKey}`}),(0,Ge.jsx)("rect",{width:Wn,height:an,rx:5,fill:y?
       q.jsx("h1",{className:"mt-4 break-words",children:wf.name}),
       q.jsxs("p",{className:"mt-3 text-slate-400",children:[wf.graph.nodes.length," nodes · ",wf.graph.edges.length," edges · traces: ",wf.trace_source||"n/a"]})
     ]}),
-    out&&q.jsxs("div",{className:"mt-5 rounded border border-rose-400/30 bg-rose-500/10 p-4 text-rose-300",children:[q.jsx("b",{children:"OUT_OF_SCOPE"})," — ",wf.scopeReason||"Workflow has loops; no patch or replay can be started."]}),
+    loopNodes.length>0&&q.jsxs("div",{className:"mt-5 rounded border border-amber-400/30 bg-amber-500/10 p-4 text-amber-200 text-sm",children:[
+      q.jsx("b",{children:"Loop detected."})," ",(wf.warnings&&wf.warnings[0])||("Nodes in a cycle ("+loopNodes.join(", ")+") are highlighted; the workflow is still scored and safe patches are suggested outside the loop.")
+    ]}),
     q.jsxs("div",{className:"mt-5 grid gap-5 lg:grid-cols-[1.7fr_1fr]",children:[
       q.jsx(qe,{title:"Workflow graph",sub:"Redacted graph from the backend analysis; flags follow detected findings.",children:q.jsx(yl,{graph:wf.graph,marks:marks,highlight:highlight})}),
       q.jsxs(qe,{title:"Process debt score",action:q.jsx(Ce,{tone:score?(score.band==="red"?"red":score.band==="yellow"?"amber":"green"):"slate",children:score?score.band:"Not scored"}),children:[
         q.jsx("div",{className:"display text-6xl",children:score?String(score.score):"—"}),
-        q.jsx("p",{className:"mt-3 text-sm text-slate-400",children:score?"Heuristic, configurable weights. Higher = messier.":"Out-of-scope workflows are not scored."}),
+        q.jsx("p",{className:"mt-3 text-sm text-slate-400",children:"Heuristic, configurable weights. Higher = messier."}),
         score&&q.jsxs("div",{className:"mt-4 border-t border-white/10 pt-4 space-y-2",children:[
           ["R redundancy",score.R],["F retry pressure",score.F],["C cost overshoot",score.C],["L latency overshoot",score.L],["M hidden coupling",score.M]
         ].map(function(row){return q.jsxs("div",{className:"flex justify-between text-xs",children:[q.jsx("span",{children:row[0]}),q.jsx("b",{children:row[1]===null||row[1]===undefined?"excluded":row[1].toFixed(2)})]},row[0])})}),
@@ -345,21 +348,23 @@ key: ${d.params.outputKey}`}),(0,Ge.jsx)("rect",{width:Wn,height:an,rx:5,fill:y?
         ]})
       ]})
     ]}),
-    !out&&q.jsxs("div",{className:"mt-5 grid gap-5 lg:grid-cols-[1.4fr_1fr]",children:[
-      q.jsxs(qe,{title:"Waste signals",sub:findings.length?"Findings with evidence from the backend analyzer. Select to highlight nodes.":"No process-debt findings detected in this workflow.",children:findings.length?q.jsx("div",{className:"space-y-2",children:findings.map(function(f){
+    q.jsxs("div",{className:"mt-5 grid gap-5 lg:grid-cols-[1.4fr_1fr]",children:[
+      q.jsxs(qe,{title:"Waste signals & suggested changes",sub:findings.length?"Findings with evidence from the backend analyzer. Select to highlight nodes.":"No process-debt findings detected in this workflow.",children:findings.length?q.jsx("div",{className:"space-y-2",children:findings.map(function(f){
         return q.jsxs("button",{"aria-pressed":focus===f.id,className:"choice w-full p-3 text-left",onClick:function(){setFocus(focus===f.id?"":f.id)},children:[
           q.jsxs("div",{className:"flex items-center justify-between gap-2",children:[q.jsx("span",{className:"text-sm text-white",children:String(f.type).replace(/_/g," ")}),q.jsx(Ce,{tone:f.type==="MERGE_CANDIDATE"?"violet":f.type==="DEAD_NODE"?"slate":"amber",children:f.severity})]}),
           q.jsx("p",{className:"text-xs text-slate-400 mt-2",children:f.explanation}),
+          f.proposed_fix&&q.jsxs("p",{className:"text-xs text-slate-300 mt-1",children:[q.jsx("span",{className:"text-slate-500",children:"Suggested: "}),f.proposed_fix]}),
           q.jsx("p",{className:"text-[10px] text-slate-500 mt-1",children:"Nodes: "+(f.nodes||[]).join(", ")})
         ]},f.id);
       })}):q.jsx("p",{className:"text-sm text-slate-400",children:"Nothing flagged."})}),
-      q.jsxs(qe,{title:"Patch proposal",sub:"Backend flow: propose → replay repair set → self-repair → held-out → fairness.",children:[
+      q.jsxs(qe,{title:"Suggested patch",sub:"Backend flow: propose → replay repair set → self-repair → held-out → fairness.",children:[
         q.jsx("div",{className:"space-y-2",children:[["DEDUPE","Remove duplicate LLM invocations"],["CONSOLIDATE","Merge compatible LLM invocations"],["BOTH","Dedupe + consolidate (default)"]].map(function(row){
           return q.jsxs("button",{"aria-pressed":strategy===row[0],onClick:function(){setStrategy(row[0])},className:"choice w-full p-3 text-left",disabled:busy,children:[
             q.jsx("div",{className:"font-mono text-sm text-white",children:row[0]==="BOTH"?"DEDUPE + CONSOLIDATE":row[0]}),
             q.jsx("p",{className:"text-xs text-slate-400 mt-1",children:row[1]})
           ]},row[0]);
         })}),
+        q.jsx("p",{className:"text-xs text-slate-500 mt-2",children:"Loop nodes are never merged or removed. Patches are tested on fixtures derived from this workflow's executions."}),
         err&&q.jsx("p",{role:"alert",className:"mt-3 text-rose-300 text-sm",children:err}),
         q.jsx("button",{className:"button button-primary w-full mt-4",disabled:busy,onClick:create,children:busy?"Running replay, repair and held-out checks…":"Create patch run →"})
       ]})

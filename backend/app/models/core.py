@@ -109,6 +109,8 @@ class AnalysisResponse(BaseModel):
     replay_mode: str = "mock"
     version_marker: str = ""
     created_at: str = ""
+    loop_nodes: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class WorkflowDetailResponse(BaseModel):
@@ -123,6 +125,8 @@ class WorkflowDetailResponse(BaseModel):
     trace_source: str = ""
     source_mode: str = "file"
     created_at: str = ""
+    loop_nodes: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ConnectResponse(BaseModel):

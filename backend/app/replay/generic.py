@@ -11,7 +11,6 @@ from app.graph import (
     is_llm_node,
     is_side_effect_node,
     node_names,
-    topological_order,
 )
 from app.models.replay import Fixture, FixtureResult
 from app.models.workflow import Trace
@@ -121,11 +120,7 @@ def simulate_generic(
     base_nodes = {node["name"]: node for node in base_workflow.get("nodes", [])}
     candidate_nodes = {node["name"]: node for node in candidate_workflow.get("nodes", [])}
     transient = fixture.meta.get("transient_error_node")
-    try:
-        order = topological_order(candidate_workflow)
-    except Exception as exc:
-        result.errors.append(f"candidate graph is invalid: {exc}")
-        return result
+    order = node_names(candidate_workflow)
 
     outputs: dict[str, dict] = {}
     merged_outputs: dict[str, dict] = {}

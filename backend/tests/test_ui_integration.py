@@ -32,9 +32,11 @@ def test_workflow_detail_and_listing(client):
     assert any(f["type"] == "DUPLICATE_LLM" for f in detail["findings"])
     assert all("category" in node for node in detail["nodes"])
     loop = client.get("/api/workflows/wf_loop").json()
-    assert loop["scope_status"] == "OUT_OF_SCOPE"
+    assert loop["scope_status"] == "OK", "cyclic workflows are scored and patchable"
     assert len(loop["nodes"]) == 5 and len(loop["edges"]) == 5
-    assert loop["score"] is None
+    assert loop["loop_nodes"], "cycle nodes are flagged"
+    assert loop["score"] is not None
+    assert loop["warnings"]
 
     started = client.post("/api/repair-runs", json={"workflow_id": "wf_recruitment"}).json()
     _wait(client, f"/api/repair-runs/{started['run_id']}")

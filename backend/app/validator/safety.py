@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.graph import check_scope, compile_graph, side_effect_nodes
+from app.graph import cycle_nodes, side_effect_nodes
 from app.patches.generator import aggregation_context
 
 
@@ -36,6 +36,7 @@ def safety_violations(base_workflow: dict, candidate_workflow: dict) -> list[str
         ):
             violations.append("decision_threshold_changed")
 
-    if check_scope(compile_graph(candidate_workflow)) != "OK":
-        violations.append("workflow_has_cycle")
+    new_cycles = set(cycle_nodes(candidate_workflow)) - set(cycle_nodes(base_workflow))
+    if new_cycles:
+        violations.append(f"workflow_has_new_cycle: {sorted(new_cycles)}")
     return violations

@@ -10,7 +10,6 @@ from app.graph import (
     is_llm_node,
     is_trigger_node,
     node_names,
-    topological_order,
     version_marker,
 )
 from app.models.workflow import ExecutionMeta, NodeRun, Trace
@@ -65,7 +64,7 @@ class SyntheticTraceSource:
         workflow_id = str(workflow.get("id", "workflow"))
         current_version = version_marker(workflow)
         nodes_by_name = {node["name"]: node for node in workflow.get("nodes", [])}
-        order = topological_order(workflow)
+        order = node_names(workflow)
         llm_count = sum(1 for node in workflow.get("nodes", []) if is_llm_node(node))
         retry_node = next(
             (name for name in order if "fit" in name.lower() and is_llm_node(nodes_by_name[name])),

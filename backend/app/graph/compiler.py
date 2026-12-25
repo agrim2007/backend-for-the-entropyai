@@ -47,17 +47,34 @@ def compile_graph(workflow: dict) -> nx.DiGraph:
     for source, outputs in (workflow.get("connections") or {}).items():
         if source not in graph:
             continue
-        for branch in (outputs or {}).get("main", []) or []:
-            for edge in branch or []:
-                target = edge.get("node")
-                if target and target in graph:
-                    graph.add_edge(source, target)
+        for branches in (outputs or {}).values():
+            if not isinstance(branches, list):
+                continue
+            for branch in branches or []:
+                for edge in branch or []:
+                    target = edge.get("node") if isinstance(edge, dict) else None
+                    if target and target in graph:
+                        graph.add_edge(source, target)
     return graph
 
 
 def check_scope(graph: nx.DiGraph) -> str:
     """Return "OK" for a DAG, otherwise "OUT_OF_SCOPE" (loops are unsupported)."""
     return "OK" if nx.is_directed_acyclic_graph(graph) else "OUT_OF_SCOPE"
+
+
+def cycle_nodes(workflow: dict) -> list[str]:
+    """Return node names that sit inside a cycle (loops are flagged, not blocking)."""
+    graph = compile_graph(workflow)
+    nodes: list[str] = []
+    for component in nx.strongly_connected_components(graph):
+        if len(component) > 1:
+            nodes.extend(sorted(component))
+        elif len(component) == 1:
+            only = next(iter(component))
+            if graph.has_edge(only, only):
+                nodes.append(only)
+    return sorted(set(nodes))
 
 
 def node_names(workflow: dict) -> list[str]:
