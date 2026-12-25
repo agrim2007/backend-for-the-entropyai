@@ -236,6 +236,52 @@ function rollbackRun(id){
     updateRun(id,function(x){return Object.assign({},x,{logs:x.logs.concat(["Rollback failed: "+(err.message||err)])})});
   });
 }
+function Um(e){
+  var t=0;
+  var r=function(n){
+    if(Array.isArray(n))return n.map(r);
+    if(n&&typeof n=="object")return Object.fromEntries(Object.entries(n).map(function(pair){
+      var i=pair[0],o=pair[1];
+      if(/credential|password|authorization|secret|token|api[_ -]?key|cookie/i.test(i)){t++;return [i,"[REDACTED]"]}
+      return [i,r(o)];
+    }));
+    return n;
+  };
+  return {value:r(e),count:t};
+}
+function jm(e){
+  var t;
+  try{t=JSON.parse(e)}catch(err){throw Error("Invalid JSON: "+err.message)}
+  if(!t||!Array.isArray(t.nodes)||!t.nodes.length||!t.connections||typeof t.connections!="object"||Array.isArray(t.connections))throw Error("Expected an n8n workflow export with nodes and connections.");
+  var a=Um(t);
+  var o=new Map();
+  var l=t.nodes.map(function(f,idx){
+    var id=f.id||("n"+(idx+1));
+    var nm=String(f.name||id);
+    if(o.has(nm))throw Error("Duplicate node name: "+nm);
+    o.set(nm,id);
+    var type=String(f.type||"n8n-nodes-base.noOp");
+    var d=type.toLowerCase();
+    var h=/llm|openai|anthropic|langchain|gemini/.test(d)?"llm":/trigger|webhook/.test(d)?"trigger":/\.if$|switch/.test(d)?"condition":/http/.test(d)?"http":/postgres|mysql|mongo|email|send|slack|telegram|airtable|sheet/.test(d)?"action":"transform";
+    return {id:id,name:nm,kind:h,params:{outputKey:id},disabled:f.disabled===!0};
+  });
+  var s=[];
+  Object.keys(t.connections).forEach(function(src){
+    var grp=t.connections[src];
+    if(!grp||typeof grp!="object"||!o.has(src))return;
+    Object.keys(grp).forEach(function(k){
+      var branches=grp[k];
+      if(!Array.isArray(branches))return;
+      branches.forEach(function(branch){
+        if(!Array.isArray(branch))return;
+        branch.forEach(function(edge){ if(edge&&edge.node&&o.has(edge.node))s.push({from:o.get(src),to:o.get(edge.node)}); });
+      });
+    });
+  });
+  var u={nodes:l,edges:s};
+  var c=pl(u);
+  return {graph:u,scope:c.cyclic?"OUT_OF_SCOPE":"IN_SCOPE",scopeReason:c.cyclic?"Non-acyclic workflow: patch proposals are out of scope.":undefined,name:typeof t.name=="string"?t.name:"Untitled n8n snapshot",isExample:false,redactedCount:a.count,redacted:a.value};
+}
 function Sw(text){window.__entropy.importWorkflow(text)}
 function ww(){return "new"}
 function Rw(id){repairRun(id)}
