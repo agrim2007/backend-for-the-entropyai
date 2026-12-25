@@ -147,7 +147,49 @@ class Applier:
             created_at=utc_now(),
         )
         self.store.save_write_result(result.model_dump())
+        self.store.update_pull_request_payload(pr["pr_id"], {"apply_result": result.model_dump()})
         return result
+
+    def rollback(self, pr_id: str, actor: str = "human") -> dict:
+        """Undo an applied write: delete the Mode A copy or restore the Mode B backup."""
+        from app.errors import NotFoundError, ValidationError
+
+        pr = self.store.get_pull_request(pr_id)
+        if pr is None:
+            raise NotFoundError(f"Pull request '{pr_id}' not found")
+        if pr.get("status") != "APPLIED":
+            raise ValidationError(
+                f"Pull request status is {pr.get('status')}; only an applied change can be rolled back"
+            )
+        info = pr.get("apply_result") or {}
+        mode = str(info.get("mode", "A"))
+        if mode == "A":
+            target_id = info.get("target_workflow_id")
+            if target_id and hasattr(self.source, "delete_workflow"):
+                self.source.delete_workflow(target_id)
+        else:
+            backup_id = info.get("backup_id")
+            if backup_id:
+                original = self._restore_backup(backup_id)
+                self.source.update_workflow(pr["workflow_id"], original)
+        audit_id = self.store.add_audit(
+            actor=actor,
+            action="rollback",
+            workflow_id=pr["workflow_id"],
+            patch_id=pr["patch"]["patch_id"],
+            before_hash=info.get("after_hash"),
+            after_hash=info.get("before_hash"),
+            result="ROLLED_BACK",
+        )
+        self.store.update_pull_request_payload(pr_id, {"status": "ROLLED_BACK"})
+        return {
+            "rolled_back": True,
+            "pr_id": pr_id,
+            "mode": mode,
+            "target_workflow_id": info.get("target_workflow_id"),
+            "workflow_id": pr["workflow_id"],
+            "audit_id": audit_id,
+        }
 
     def _rollback(self, mode: str, workflow_id: str, target_id: str, backup_id: str) -> None:
         """Undo a write: delete the created copy (Mode A) or restore the backup (Mode B)."""

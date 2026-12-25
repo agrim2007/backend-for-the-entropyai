@@ -44,6 +44,21 @@ def approve_pull_request(
     return service.approve_pull_request(pr_id, request)
 
 
+class RollbackRequest(BaseModel):
+    actor: str = "human"
+
+
+@router.post("/pull-requests/{pr_id}/rollback")
+def rollback_pull_request(
+    pr_id: str,
+    request: RollbackRequest | None = None,
+    service: EntropyAIService = Depends(get_service),
+) -> dict:
+    """Roll back an applied pull request (remove Mode A copy / restore Mode B backup)."""
+    actor = request.actor if request else "human"
+    return service.rollback_pull_request(pr_id, actor)
+
+
 @router.post("/pull-requests/{pr_id}/reject", response_model=PullRequestModel)
 def reject_pull_request(
     pr_id: str, request: RejectRequest, service: EntropyAIService = Depends(get_service)

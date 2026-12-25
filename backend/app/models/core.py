@@ -111,6 +111,20 @@ class AnalysisResponse(BaseModel):
     created_at: str = ""
 
 
+class WorkflowDetailResponse(BaseModel):
+    workflow_id: str
+    name: str = ""
+    version_marker: str = ""
+    scope_status: Literal["OK", "OUT_OF_SCOPE"] = "OK"
+    nodes: list[GraphNode] = Field(default_factory=list)
+    edges: list[GraphEdge] = Field(default_factory=list)
+    score: ScoreBreakdown | None = None
+    findings: list[Finding] = Field(default_factory=list)
+    trace_source: str = ""
+    source_mode: str = "file"
+    created_at: str = ""
+
+
 class ConnectResponse(BaseModel):
     connected: bool
     source_mode: str

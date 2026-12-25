@@ -102,6 +102,7 @@ def run_repair_loop(
             repair_total=outcome.total,
             passed=outcome.all_passed,
             failures=outcome.failures,
+            results=outcome.results,
             repairer=repairer.name,
         )
         if outcome.all_passed:

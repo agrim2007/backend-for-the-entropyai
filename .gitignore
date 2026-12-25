@@ -15,6 +15,8 @@ backend/entropyai.db
 *.sqlite3
 data/backups/
 data/workflows/created/
+data/workflows/uploaded/
+data/fixtures/auto/
 data/originals/
 
 # Node

@@ -32,6 +32,8 @@ class PullRequestModel(BaseModel):
     metrics_after: dict = Field(default_factory=dict)
     repair_attempts: list[dict] = Field(default_factory=list)
     final_reason: str = ""
+    approval_id: str | None = None
+    apply_result: dict = Field(default_factory=dict)
 
 
 class ApprovalModel(BaseModel):

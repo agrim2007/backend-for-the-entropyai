@@ -34,6 +34,25 @@ Lint: `ruff check backend/app backend/tests backend/scripts` (from the repo root
 
 ---
 
+## Frontend (integrated, served by the same backend)
+
+Open **http://127.0.0.1:8000/** after starting uvicorn — the FastAPI server serves the integrated React frontend (`frontend/index.html`) at the root, and every screen is backed by the live `/api` endpoints (no bundled demo data):
+
+- **Dashboard** — workflows from the backend, real Debt Scores, run/review queue.
+- **Scan workflow** — paste or upload an n8n JSON, preview redaction, then "Import to backend" (`POST /api/workflows/import`). Your workflow is stored locally under `data/workflows/uploaded/` (git-ignored).
+- **Snapshot page** — redacted graph with finding flags, Debt Score with factor breakdown (R/F/C/L/M), waste signals list (select to highlight nodes), and "Create patch run" which executes the full backend repair pipeline (`POST /api/repair-runs`).
+- **Run page** — attempt timeline with per-fixture baseline/candidate diffs (17/20 → 20/20), approval form (runs the validator + creates the PR + records approval), safe write-back steps (preflight → Mode A inactive copy → verify hash → rollback), audit logs, and report export (PDF built in the browser).
+- **Loop workflows** display `OUT_OF_SCOPE` with the cycle highlighted and can't start a patch run.
+
+If the backend URL changes, serve the page from the backend (same origin) or set an explicit base; by default it calls `/api` relative to the page. Start command is unchanged:
+
+```bash
+cd backend && uvicorn app.main:app --reload --port 8000
+# app:  http://127.0.0.1:8000/     docs: http://127.0.0.1:8000/docs
+```
+
+---
+
 ## Demo flow (matches the scripted story)
 
 1. `POST /api/connect` → mode badge info (`file` / `synthetic` / `mock`).
@@ -186,7 +205,7 @@ n8n MCP tool names and REST field names are unverified assumptions from the spec
 - `data/snapshots/recruitment_snapshot.json`: cached redacted workflow + traces for fully offline analysis.
 - `n8n/entropyai_template.json`: bonus connector template calling `/api/analyze`.
 - `backend/scripts/generate_data.py`: regenerates all sample data deterministically.
-- `backend/tests/`: 62 tests covering score formula, cycle detection, ops + dangling check, comparator criteria, held-out isolation, repair loop repeatability, validator suite, applier (stale / rollback / never activates), redaction, sources, and the full API demo flow.
+- `backend/tests/`: 67 tests covering score formula, cycle detection, ops + dangling check, comparator criteria, held-out isolation, repair loop repeatability, validator suite, applier (stale / rollback / never activates), redaction, sources, and the full API demo flow.
 
 ## Known limits (honest)
 

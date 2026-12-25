@@ -34,6 +34,9 @@ class FileSource:
 
     def _workflow_files(self) -> list[Path]:
         files = sorted(self.workflows_dir.glob("*.json"))
+        uploaded_dir = self.workflows_dir / "uploaded"
+        if uploaded_dir.exists():
+            files += sorted(uploaded_dir.glob("*.json"))
         if self.created_dir.exists():
             files += sorted(self.created_dir.glob("*.json"))
         return [path for path in files if path.is_file()]

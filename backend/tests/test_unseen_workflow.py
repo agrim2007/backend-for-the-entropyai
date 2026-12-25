@@ -1,6 +1,7 @@
 """End-to-end test on a workflow the backend has never seen (auto fixtures from traces)."""
 
 import json
+import time
 
 from app.models.patch import PatchOp
 from app.models.replay import (
@@ -12,6 +13,17 @@ from app.models.replay import (
 from app.patches.ops import apply_patch_ops
 from app.replay.generic import compare_generic, generate_auto_fixtures, simulate_generic
 from app.traces.synthetic_trace import SyntheticTraceSource
+
+
+def _wait(client, path: str, timeout: float = 20.0) -> dict:
+    deadline = time.time() + timeout
+    payload: dict = {}
+    while time.time() < deadline:
+        payload = client.get(path).json()
+        if payload.get("status") != "REPLAYING":
+            return payload
+        time.sleep(0.1)
+    return payload
 
 
 def invoice_workflow() -> dict:
@@ -209,3 +221,26 @@ def test_generic_replay_catches_removed_side_effect_and_prompt_change(settings):
     result = compare_generic(repair[0], simulation)
     assert result.passed, result.reasons
     assert build_patch is not None
+
+
+def test_import_workflow_endpoint_and_flow(client):
+    workflow = invoice_workflow()
+    imported = client.post("/api/workflows/import", json=workflow)
+    assert imported.status_code == 201
+    meta = imported.json()
+    assert meta["id"] == "wf_invoice"
+    assert meta["node_count"] == 9
+    listed = {item["id"] for item in client.get("/api/workflows").json()}
+    assert "wf_invoice" in listed
+
+    bad = client.post("/api/workflows/import", json={"name": "broken"})
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    analyzed = client.post("/api/analyze", json={"workflow_id": "wf_invoice"})
+    assert analyzed.status_code == 200
+    assert analyzed.json()["score"]["score"] >= 0
+
+    started = client.post("/api/repair-runs", json={"workflow_id": "wf_invoice"}).json()
+    repaired = _wait(client, f"/api/repair-runs/{started['run_id']}")
+    assert repaired["status"] == "PASSED"

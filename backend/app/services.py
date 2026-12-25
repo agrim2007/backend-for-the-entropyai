@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -22,6 +24,7 @@ from app.models.core import (
     Finding,
     ScoreBreakdown,
     TraceMetrics,
+    WorkflowDetailResponse,
     WorkflowMeta,
 )
 from app.models.patch import Patch, ProposePatchResponse
@@ -106,6 +109,64 @@ class EntropyAIService:
         """List workflows from the configured source."""
         return self.source.list_workflows()
 
+    def import_workflow(self, payload: dict) -> WorkflowMeta:
+        """Store an uploaded n8n workflow JSON locally and return its metadata."""
+        from app.sources.file_source import _slug
+        from app.sources.file_source import utc_now as _now
+
+        if not isinstance(payload, dict):
+            raise ValidationError("Request body must be a workflow JSON object")
+        data = payload.get("workflow") if isinstance(payload.get("workflow"), dict) and "nodes" not in payload else payload
+        if not isinstance(data, dict) or not isinstance(data.get("nodes"), list):
+            raise ValidationError("Workflow JSON must contain a 'nodes' list")
+        if not isinstance(data.get("connections"), dict):
+            raise ValidationError("Workflow JSON must contain a 'connections' object")
+        if self.settings.source_mode.lower() != "file":
+            raise ValidationError(
+                "Workflow upload is only available in file mode; set SOURCE_MODE=file or fetch it from n8n"
+            )
+        workflow = copy.deepcopy(data)
+        for index, node in enumerate(workflow["nodes"]):
+            if not isinstance(node, dict) or not node.get("name"):
+                raise ValidationError(f"Node at index {index} is missing a name")
+            node.setdefault("id", f"node_{index + 1}")
+            node.setdefault("type", "n8n-nodes-base.noOp")
+            node.setdefault("parameters", {})
+        names = [node["name"] for node in workflow["nodes"]]
+        if len(names) != len(set(names)):
+            raise ValidationError("Workflow has duplicate node names")
+        for source_name, outputs in list(workflow["connections"].items()):
+            if not isinstance(outputs, dict):
+                raise ValidationError(f"Invalid connections entry for '{source_name}'")
+        workflow_id = str(workflow.get("id") or f"wf_{_slug(str(workflow.get('name', 'uploaded')))}")
+        workflow["id"] = workflow_id
+        workflow["name"] = str(workflow.get("name") or workflow_id)
+        now = _now()
+        if not workflow.get("versionId"):
+            workflow["versionId"] = str(workflow.get("updatedAt") or f"v_{uuid4().hex[:8]}")
+        workflow["updatedAt"] = str(workflow.get("updatedAt") or now)
+        workflow["createdAt"] = str(workflow.get("createdAt") or now)
+        workflow["active"] = bool(workflow.get("active", False))
+        uploads_dir = self.settings.workflows_dir / "uploaded"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        for stale in uploads_dir.glob("*.json"):
+            try:
+                existing = json.loads(stale.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if str(existing.get("id")) == workflow_id:
+                stale.unlink()
+        path = uploads_dir / f"{workflow_id}.json"
+        path.write_text(json.dumps(workflow, indent=2), encoding="utf-8")
+        return WorkflowMeta(
+            id=workflow_id,
+            name=workflow["name"],
+            active=workflow["active"],
+            version_marker=version_marker(workflow),
+            node_count=len(workflow["nodes"]),
+            updated_at=workflow.get("updatedAt"),
+        )
+
     # -- analysis -----------------------------------------------------------------
     def _build_context(
         self,
@@ -119,12 +180,15 @@ class EntropyAIService:
         graph = compile_graph(redacted)
         scope = check_scope(graph)
         if scope != "OK":
+            nodes, edges = graph_payload(redacted, [])
             return AnalysisContext(
                 workflow_id=workflow_id,
                 workflow_name=workflow_name,
                 original=original,
                 redacted=redacted,
                 scope_status=scope,
+                nodes=nodes,
+                edges=edges,
                 trace_source=self.settings.trace_mode,
                 version=version_marker(redacted),
             )
@@ -199,6 +263,23 @@ class EntropyAIService:
                 details={"analysis_id": analysis_id, "workflow_id": context.workflow_id},
             )
         return response
+
+    def get_workflow_detail(self, workflow_id: str) -> WorkflowDetailResponse:
+        """Return the redacted graph, scope, findings and Debt Score for one workflow."""
+        context = self._build_context(workflow_id)
+        return WorkflowDetailResponse(
+            workflow_id=context.workflow_id,
+            name=context.workflow_name,
+            version_marker=context.version,
+            scope_status="OK" if context.scope_status == "OK" else "OUT_OF_SCOPE",
+            nodes=context.nodes,
+            edges=context.edges,
+            score=context.score,
+            findings=context.findings,
+            trace_source=context.trace_source,
+            source_mode=self.settings.source_mode,
+            created_at=utc_now(),
+        )
 
     def get_analysis(self, analysis_id: str) -> AnalysisResponse:
         """Return a stored analysis."""
@@ -471,6 +552,10 @@ class EntropyAIService:
             raise NotFoundError(f"Repair run '{run_id}' not found")
         return RepairRunResponse.model_validate(run)
 
+    def list_repair_runs(self) -> list[RepairRunResponse]:
+        """Return all stored repair runs, oldest first."""
+        return [RepairRunResponse.model_validate(item) for item in self.store.list_repair_runs()]
+
     # -- validator ----------------------------------------------------------------
     def run_validator(self, workflow_id: str = "wf_recruitment") -> ValidatorRunResponse:
         """Run the 10 bad-patch validator suite and store the honest result."""
@@ -591,7 +676,9 @@ class EntropyAIService:
             created_at=utc_now(),
         )
         self.store.save_approval(approval.model_dump())
-        self.store.set_pull_request_status(pr_id, "APPROVED")
+        self.store.update_pull_request_payload(
+            pr_id, {"status": "APPROVED", "approval_id": approval.approval_id}
+        )
         self.store.add_audit(
             actor=request.approved_by,
             action="approve",
@@ -623,6 +710,11 @@ class EntropyAIService:
         """Apply an approved patch through the gated Applier."""
         applier = Applier(self.source, self.store, self.settings)
         return applier.apply(approval_id=approval_id, mode=mode, actor=actor)
+
+    def rollback_pull_request(self, pr_id: str, actor: str = "human") -> dict:
+        """Roll back an applied pull request (delete Mode A copy or restore Mode B backup)."""
+        applier = Applier(self.source, self.store, self.settings)
+        return applier.rollback(pr_id, actor=actor)
 
     def get_report(self, pr_id: str) -> ReportResponse:
         """Build the one-page Approval Report data and printable HTML."""

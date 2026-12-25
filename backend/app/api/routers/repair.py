@@ -21,6 +21,14 @@ def start_repair_run(
     return run
 
 
+@router.get("/repair-runs", response_model=list[RepairRunResponse])
+def list_repair_runs(
+    service: EntropyAIService = Depends(get_service),
+) -> list[RepairRunResponse]:
+    """List stored repair runs, oldest first."""
+    return service.list_repair_runs()
+
+
 @router.get("/repair-runs/{run_id}", response_model=RepairRunResponse)
 def get_repair_run(
     run_id: str, service: EntropyAIService = Depends(get_service)

@@ -88,6 +88,7 @@ class RepairAttemptRecord(BaseModel):
     repair_total: int
     passed: bool = False
     failures: list[FixtureResult] = Field(default_factory=list)
+    results: list[FixtureResult] = Field(default_factory=list)
     heldout_passed: int | None = None
     heldout_total: int | None = None
     outcome: Literal["PASSED", "FAILED"] = "FAILED"

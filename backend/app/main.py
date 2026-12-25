@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routers import (
@@ -21,7 +21,7 @@ from app.api.routers import (
     validator,
     workflows,
 )
-from app.config import Settings, load_settings
+from app.config import ROOT_DIR, Settings, load_settings
 from app.errors import AppError
 from app.services import EntropyAIService
 
@@ -56,8 +56,12 @@ def create_app(settings: Settings | None = None, service: EntropyAIService | Non
     ):
         app.include_router(router, prefix="/api")
 
+    frontend_index = ROOT_DIR / "frontend" / "index.html"
+
     @app.get("/", include_in_schema=False)
-    async def root() -> RedirectResponse:
+    async def root():
+        if frontend_index.exists():
+            return FileResponse(frontend_index, media_type="text/html")
         return RedirectResponse(url="/docs")
 
     @app.get("/api", include_in_schema=False)

@@ -11,6 +11,7 @@ from app.models.core import (
     ScoreBreakdown,
     Status,
     TraceMetrics,
+    WorkflowDetailResponse,
     WorkflowMeta,
 )
 from app.models.patch import Patch, PatchOp, PatchOpType, PatchType, ProposePatchResponse
@@ -86,5 +87,6 @@ __all__ = [
     "TraceMetrics",
     "ValidatorCaseResult",
     "ValidatorRunResponse",
+    "WorkflowDetailResponse",
     "WorkflowMeta",
 ]

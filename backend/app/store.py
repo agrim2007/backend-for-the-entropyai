@@ -144,6 +144,13 @@ class Store:
         row = self._get_one(RepairRunRow, run_id)
         return json.loads(row.payload) if row else None
 
+    def list_repair_runs(self) -> list[dict]:
+        """Return all repair runs ordered oldest first."""
+        with Session(self.engine) as session:
+            rows = session.exec(select(RepairRunRow)).all()
+        rows.sort(key=lambda row: row.created_at)
+        return [json.loads(row.payload) for row in rows]
+
     # -- validator runs -----------------------------------------------------------
     def save_validator_run(self, payload: dict) -> str:
         run_id = payload.get("run_id") or f"val_{uuid4().hex[:10]}"
@@ -194,6 +201,18 @@ class Store:
             rows = session.exec(select(PullRequestRow)).all()
         rows.sort(key=lambda row: row.created_at)
         return [json.loads(row.payload) for row in rows]
+
+    def update_pull_request_payload(self, pr_id: str, updates: dict) -> None:
+        """Merge top-level fields into a stored pull request payload."""
+        row = self._get_one(PullRequestRow, pr_id)
+        if row is None:
+            return
+        payload = json.loads(row.payload)
+        payload.update(updates)
+        row.payload = _dumps(payload)
+        if "status" in updates:
+            row.status = str(updates["status"])
+        self._save(row)
 
     def set_pull_request_status(self, pr_id: str, status: str) -> None:
         row = self._get_one(PullRequestRow, pr_id)
