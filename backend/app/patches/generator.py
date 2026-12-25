@@ -76,6 +76,66 @@ def build_patch(
             for member in members:
                 ops.append(PatchOp(op="rewrite_refs", **{"from": member, "to": new_name}))
 
+    existing_names = {node["name"] for node in workflow.get("nodes", [])}
+    handled_removals = {
+        op.node for op in ops if op.op == "remove_node" and op.node is not None
+    }
+    for finding in findings:
+        fix = finding.suggested_fix or {}
+        fix_type = fix.get("type")
+        if finding.type in (
+            FindingType.DUPLICATE_LLM,
+            FindingType.DUPLICATE_HTTP,
+            FindingType.REDUNDANT_SET,
+        ) and fix.get("remove"):
+            keep = fix.get("keep") or (finding.nodes[0] if finding.nodes else None)
+            if keep not in existing_names:
+                continue
+            allow_loop = finding.type == FindingType.REDUNDANT_SET
+            for duplicate in fix.get("remove") or []:
+                if duplicate == keep or duplicate in handled_removals:
+                    continue
+                if duplicate not in existing_names:
+                    continue
+                if not allow_loop and duplicate in loop_nodes:
+                    continue
+                ops.append(PatchOp(op="remove_node", node=duplicate, redirect_to=keep))
+                handled_removals.add(duplicate)
+        elif finding.type == FindingType.DEAD_NODE and fix_type == "REMOVE_DEAD":
+            node_name = fix.get("node")
+            if (
+                node_name
+                and node_name in existing_names
+                and node_name not in handled_removals
+                and node_name not in loop_nodes
+            ):
+                ops.append(PatchOp(op="remove_node", node=node_name))
+                handled_removals.add(node_name)
+        elif fix_type == "FIX_SECRET":
+            node_name = fix.get("node")
+            if node_name in handled_removals:
+                continue
+            if node_name in existing_names and fix.get("path"):
+                ops.append(
+                    PatchOp(
+                        op="set_param",
+                        node=node_name,
+                        path=list(fix.get("path") or []),
+                        value=fix.get("value"),
+                    )
+                )
+        elif fix_type == "FIX_EXPRESSION":
+            node_name = fix.get("node")
+            if node_name in handled_removals:
+                continue
+            if node_name in existing_names and fix.get("from") and fix.get("to"):
+                ops.append(
+                    PatchOp(
+                        op="replace_in_params",
+                        node=node_name,
+                        **{"from": fix.get("from"), "to": fix.get("to")},
+                    )
+                )
     patch_type = "CONSOLIDATE" if any(op.op == "merge_llm_nodes" for op in ops) else "DEDUPE"
     risks: list[str] = []
     if patch_type == "CONSOLIDATE":

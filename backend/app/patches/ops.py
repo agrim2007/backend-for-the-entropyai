@@ -49,23 +49,137 @@ def _find_node(workflow: dict, name: str) -> dict | None:
 
 
 def remove_node(workflow: dict, name: str, redirect_to: str | None = None) -> None:
-    """Remove a node and redirect its incoming edges to redirect_to (if given)."""
+    """Remove a node, redirecting its incoming edges and preserving all connection types."""
     node = _find_node(workflow, name)
     if node is None:
         raise PatchApplyError(f"remove_node: node '{name}' does not exist")
-    if redirect_to is not None and _find_node(workflow, redirect_to) is None:
-        raise PatchApplyError(f"remove_node: redirect target '{redirect_to}' does not exist")
-    workflow["nodes"] = [n for n in workflow["nodes"] if n["name"] != name]
-    new_edges: list[tuple[str, str]] = []
-    for source, target in _edges(workflow):
+    if redirect_to is not None:
+        if redirect_to == name:
+            raise PatchApplyError("remove_node: redirect target cannot be the removed node")
+        if _find_node(workflow, redirect_to) is None:
+            raise PatchApplyError(f"remove_node: redirect target '{redirect_to}' does not exist")
+    connections = workflow.get("connections") or {}
+    outgoing = connections.get(name) or {}
+    rebuilt: dict[str, dict] = {}
+    for source, outputs in connections.items():
         if source == name:
             continue
-        if target == name:
-            if redirect_to is not None:
-                new_edges.append((source, redirect_to))
+        rebuilt_outputs: dict[str, Any] = {}
+        for conn_type, branches in (outputs or {}).items():
+            if not isinstance(branches, list):
+                rebuilt_outputs[conn_type] = branches
+                continue
+            new_branches = []
+            for branch in branches:
+                if not isinstance(branch, list):
+                    new_branches.append(branch)
+                    continue
+                new_branch = []
+                for edge in branch:
+                    if isinstance(edge, dict) and edge.get("node") == name:
+                        if redirect_to is not None and edge.get("node") != redirect_to:
+                            new_branch.append({**edge, "node": redirect_to})
+                    else:
+                        new_branch.append(edge)
+                new_branches.append(new_branch)
+            rebuilt_outputs[conn_type] = new_branches
+        rebuilt[source] = rebuilt_outputs
+    if redirect_to is not None:
+        dest = rebuilt.setdefault(redirect_to, {})
+        for conn_type, branches in (outgoing or {}).items():
+            if not isinstance(branches, list):
+                continue
+            existing = dest.get(conn_type)
+            if not isinstance(existing, list) or not existing:
+                existing = [[]]
+            existing_nodes = {
+                edge.get("node")
+                for branch in existing
+                if isinstance(branch, list)
+                for edge in branch
+                if isinstance(edge, dict)
+            }
+            for branch in branches:
+                if not isinstance(branch, list):
+                    continue
+                for edge in branch:
+                    if (
+                        isinstance(edge, dict)
+                        and edge.get("node")
+                        and edge.get("node") not in (name, redirect_to)
+                        and edge.get("node") not in existing_nodes
+                    ):
+                        existing[0].append({**edge})
+                        existing_nodes.add(edge.get("node"))
+            dest[conn_type] = existing
+    cleaned: dict[str, dict] = {}
+    for source, outputs in rebuilt.items():
+        cleaned_outputs: dict[str, Any] = {}
+        for conn_type, branches in (outputs or {}).items():
+            if not isinstance(branches, list):
+                cleaned_outputs[conn_type] = branches
+                continue
+            cleaned_outputs[conn_type] = [
+                [
+                    edge
+                    for edge in branch
+                    if not (isinstance(edge, dict) and edge.get("node") == source)
+                ]
+                if isinstance(branch, list)
+                else branch
+                for branch in branches
+            ]
+        cleaned[source] = cleaned_outputs
+    workflow["nodes"] = [item for item in workflow["nodes"] if item["name"] != name]
+    workflow["connections"] = cleaned
+
+
+def set_param(workflow: dict, node: str, path: list[Any], value: Any) -> None:
+    """Set a nested parameter value on a node."""
+    if not node or not path:
+        raise PatchApplyError("set_param: 'node' and 'path' are required")
+    target = _find_node(workflow, node)
+    if target is None:
+        raise PatchApplyError(f"set_param: node '{node}' does not exist")
+    container: Any = target.setdefault("parameters", {})
+    for key in path[:-1]:
+        index: Any = int(key) if isinstance(container, list) else key
+        if isinstance(container, list):
+            if index >= len(container) or index < 0:
+                raise PatchApplyError(f"set_param: invalid list index {index}")
+            container = container[index]
         else:
-            new_edges.append((source, target))
-    _rebuild_connections(workflow, new_edges)
+            if key not in container or not isinstance(container[key], (dict, list)):
+                container[key] = {}
+            container = container[key]
+    last: Any = path[-1]
+    if isinstance(container, list):
+        index = int(last)
+        if index >= len(container) or index < 0:
+            raise PatchApplyError(f"set_param: invalid list index {index}")
+        container[index] = value
+    else:
+        container[last] = value
+
+
+def replace_in_params(workflow: dict, node: str, old: str, new: str) -> None:
+    """Replace a substring in every string parameter of a node."""
+    if not node or not old or not new:
+        raise PatchApplyError("replace_in_params: 'node', 'from' and 'to' are required")
+    target = _find_node(workflow, node)
+    if target is None:
+        raise PatchApplyError(f"replace_in_params: node '{node}' does not exist")
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return value.replace(old, new)
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        return value
+
+    target["parameters"] = walk(target.get("parameters", {}))
 
 
 def rewrite_refs(workflow: dict, old: str, new: str) -> None:
@@ -183,6 +297,14 @@ def apply_patch_ops(workflow: dict, ops: list[PatchOp]) -> dict:
             if not op.from_ or not op.to:
                 raise PatchApplyError("rewrite_refs: 'from' and 'to' are required")
             rewrite_refs(patched, op.from_, op.to)
+        elif op.op == "set_param":
+            if not op.node or not op.path:
+                raise PatchApplyError("set_param: 'node' and 'path' are required")
+            set_param(patched, op.node, op.path, op.value)
+        elif op.op == "replace_in_params":
+            if not op.node or not op.from_ or not op.to:
+                raise PatchApplyError("replace_in_params: 'node', 'from' and 'to' are required")
+            replace_in_params(patched, op.node, op.from_, op.to)
         else:
             raise PatchApplyError(f"Unsupported patch operation: {op.op}")
     return patched

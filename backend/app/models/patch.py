@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,13 +23,21 @@ class PatchType(str):
 class PatchOp(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    op: Literal["remove_node", "merge_llm_nodes", "rewrite_refs"]
+    op: Literal[
+        "remove_node",
+        "merge_llm_nodes",
+        "rewrite_refs",
+        "set_param",
+        "replace_in_params",
+    ]
     node: str | None = None
     nodes: list[str] | None = None
     new_name: str | None = None
     redirect_to: str | None = None
     from_: str | None = Field(default=None, alias="from")
     to: str | None = None
+    path: list[Any] | None = None
+    value: Any | None = None
 
 
 class Patch(BaseModel):

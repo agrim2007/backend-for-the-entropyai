@@ -6,12 +6,14 @@ import hashlib
 import json
 import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 
 import networkx as nx
 
 from app.config import Settings
 from app.graph import (
     compile_graph,
+    cycle_nodes,
     hidden_references,
     is_llm_node,
     is_trigger_node,
@@ -113,6 +115,45 @@ def _merge_groups(llm_nodes: list[dict], threshold: float) -> list[list[dict]]:
     return clusters
 
 
+def _normalize_expr(value: str) -> str:
+    normalized = re.sub(r"\[\s*['\"]([A-Za-z0-9_]+)['\"]\s*\]", r".\1", value)
+    return re.sub(r"\s+", "", normalized)
+
+
+def _set_fields(node: dict) -> dict[str, str]:
+    params = node.get("parameters") or {}
+    entries: list = []
+    assignments = params.get("assignments")
+    if isinstance(assignments, dict):
+        entries = assignments.get("assignments") or []
+    if not entries and isinstance(params.get("values"), dict):
+        strings = params["values"].get("string") or []
+        if isinstance(strings, list):
+            entries = strings
+    fields: dict[str, str] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("name") is not None:
+            fields[str(entry["name"])] = _normalize_expr(str(entry.get("value", "")))
+    return fields
+
+
+def _iter_strings(value, path: list):
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _iter_strings(item, path + [key])
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _iter_strings(item, path + [index])
+
+
+def _similar(a: str, b: str) -> float:
+    if not a or not b:
+        return 0.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
 def detect_findings(
     workflow: dict,
     traces: list[Trace],
@@ -124,6 +165,7 @@ def detect_findings(
     llm_nodes = [node for node in nodes if is_llm_node(node)]
     used_traces = [trace for trace in traces if trace.version_matches]
     findings: list[Finding] = []
+    loop_nodes = set(cycle_nodes(workflow))
 
     def add(**kwargs) -> None:
         findings.append(Finding(id=f"F{len(findings) + 1}", **kwargs))
@@ -216,6 +258,316 @@ def detect_findings(
             suggested_fix={"type": "CONSOLIDATE", "nodes": names, "new_name": "+".join(names)},
         )
 
+    # 2b. Duplicate model sub-nodes wired to the same agent consumer
+    model_consumers: dict[str, frozenset[str]] = {}
+    for source, outputs in (workflow.get("connections") or {}).items():
+        for conn_type, branches in (outputs or {}).items():
+            if not str(conn_type).startswith("ai_languageModel"):
+                continue
+            targets: set[str] = set()
+            for branch in branches or []:
+                if isinstance(branch, list):
+                    for edge in branch:
+                        if isinstance(edge, dict) and edge.get("node"):
+                            targets.add(edge["node"])
+            model_node = next((n for n in nodes if n.get("name") == source), None)
+            if targets and model_node is not None and is_llm_node(model_node):
+                model_consumers[source] = frozenset(targets)
+    consumers_groups: dict[frozenset[str], list[str]] = defaultdict(list)
+    for source, consumers in model_consumers.items():
+        consumers_groups[consumers].append(source)
+    deprecated_markers = (
+        "gpt-3.5",
+        "gpt-4-0314",
+        "gpt-4-32k",
+        "text-davinci",
+        "claude-2",
+        "claude-instant",
+        "llama-2",
+    )
+    ordered_names = [node["name"] for node in nodes]
+    for consumers, names in consumers_groups.items():
+        candidates = [name for name in ordered_names if name in names and name not in duplicate_members]
+        if len(candidates) < 2:
+            continue
+
+        def _model_of(node_name: str) -> str:
+            node = next(item for item in nodes if item["name"] == node_name)
+            return str((node.get("parameters") or {}).get("model") or "")
+
+        survivor = next(
+            (
+                name
+                for name in candidates
+                if not any(marker in _model_of(name).lower() for marker in deprecated_markers)
+            ),
+            candidates[0],
+        )
+        for duplicate in candidates:
+            if duplicate == survivor:
+                continue
+            duplicate_members.update([survivor, duplicate])
+            add(
+                type=FindingType.DUPLICATE_LLM,
+                severity="high",
+                confidence="high",
+                nodes=[survivor, duplicate],
+                evidence={
+                    "consumer": sorted(consumers),
+                    "models": {name: _model_of(name) for name in [survivor, duplicate]},
+                },
+                explanation=(
+                    f"{duplicate} and {survivor} are both wired to "
+                    f"{', '.join(sorted(consumers))} through ai_languageModel. "
+                    f"Keep {survivor} ({_model_of(survivor) or 'configured model'}) and remove "
+                    f"{duplicate} ({_model_of(duplicate) or 'unknown model'})."
+                ),
+                what="Two model sub-nodes feed the same agent.",
+                problem="Only one model connection is used per run; the extra node is dead configuration noise.",
+                proposed_fix=f"Keep {survivor} and remove {duplicate}; the agent keeps one model connection.",
+                risk="Low: the surviving node is the preferred non-deprecated model; replay verifies outputs.",
+                suggested_fix={"type": "DEDUPE", "keep": survivor, "remove": [duplicate]},
+            )
+
+    # 2c. Duplicate HTTP requests (identical request parameters)
+    http_groups: dict[str, list[str]] = defaultdict(list)
+    for node in nodes:
+        if "httprequest" not in str(node.get("type", "")).lower():
+            continue
+        params = {
+            key: value
+            for key, value in (node.get("parameters") or {}).items()
+            if key not in VOLATILE_PARAM_KEYS
+        }
+        digest = hashlib.sha256(
+            json.dumps(params, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        http_groups[digest].append(node["name"])
+    for digest, names in http_groups.items():
+        if len(names) < 2:
+            continue
+        keep = next((name for name in names if name not in loop_nodes), names[0])
+        removed = [name for name in names if name != keep]
+        first_node = next(item for item in nodes if item["name"] == keep)
+        url = (first_node.get("parameters") or {}).get("url") or "the same endpoint"
+        add(
+            type=FindingType.DUPLICATE_HTTP,
+            severity="high",
+            confidence="high",
+            nodes=names,
+            evidence={"keep": keep, "remove": removed, "url": url, "fingerprint": digest[:12]},
+            explanation=(
+                f"{', '.join(names)} send the same HTTP request to {url}. "
+                f"Keep {keep} and remove {', '.join(removed)}."
+            ),
+            what="The same outbound HTTP call is repeated.",
+            problem="Repeated identical requests add latency and duplicate side effects.",
+            proposed_fix=f"Keep {keep}, remove {', '.join(removed)} and reconnect the chain past them.",
+            risk="Low: same request body and URL; replay checks downstream output.",
+            suggested_fix={"type": "DEDUPE", "keep": keep, "remove": removed},
+        )
+
+    # 2d. Redundant chained Set nodes
+    main_successors: dict[str, list[str]] = defaultdict(list)
+    for source, outputs in (workflow.get("connections") or {}).items():
+        for branch in (outputs or {}).get("main", []) or []:
+            if isinstance(branch, list):
+                for edge in branch:
+                    if isinstance(edge, dict) and edge.get("node"):
+                        main_successors[source].append(edge["node"])
+    set_names = {
+        node["name"]
+        for node in nodes
+        if str(node.get("type", "")).lower().endswith(".set")
+        or str(node.get("type", "")).lower() == "n8n-nodes-base.set"
+    }
+    set_predecessors: dict[str, int] = defaultdict(int)
+    for source, targets in main_successors.items():
+        if source in set_names:
+            for target in targets:
+                if target in set_names:
+                    set_predecessors[target] += 1
+    chains: list[list[str]] = []
+    seen_sets: set[str] = set()
+    for name in ordered_names:
+        if name not in set_names or name in seen_sets or set_predecessors.get(name, 0) > 0:
+            continue
+        chain = [name]
+        current = name
+        while True:
+            next_sets = [target for target in main_successors.get(current, []) if target in set_names]
+            if len(next_sets) != 1 or next_sets[0] in chain:
+                break
+            current = next_sets[0]
+            chain.append(current)
+        if len(chain) >= 2:
+            chains.append(chain)
+            seen_sets.update(chain)
+    for chain in chains:
+        fields_by_name = {
+            name: _set_fields(next(item for item in nodes if item["name"] == name)) for name in chain
+        }
+        survivor = next((name for name in chain if name in loop_nodes), chain[0])
+        kept_fields: dict[str, str] = {}
+        redundant: list[str] = []
+        for name in chain:
+            if name == survivor:
+                kept_fields.update(fields_by_name[name])
+        for name in chain:
+            if name == survivor or not fields_by_name[name]:
+                continue
+            if all(kept_fields.get(key) == value for key, value in fields_by_name[name].items()):
+                redundant.append(name)
+            else:
+                kept_fields.update(fields_by_name[name])
+        if not redundant:
+            continue
+        add(
+            type=FindingType.REDUNDANT_SET,
+            severity="medium",
+            confidence="high",
+            nodes=[survivor, *redundant],
+            evidence={
+                "keep": survivor,
+                "remove": redundant,
+                "chain": chain,
+                "fields": {name: sorted(fields_by_name[name]) for name in chain},
+            },
+            explanation=(
+                f"{' -> '.join(chain)} are chained Set nodes that assign fields already set upstream; "
+                f"keep {survivor} and remove {', '.join(redundant)}."
+            ),
+            what="Chained Set nodes repeat the same field assignments.",
+            problem="Repeated assignments clutter the data flow and add steps to every run.",
+            proposed_fix=f"Keep {survivor} and remove {', '.join(redundant)} while preserving the chain.",
+            risk="Low: removed Set nodes assign values already present from the kept Set.",
+            suggested_fix={"type": "DEDUPE", "keep": survivor, "remove": redundant},
+        )
+
+    # 2e. Hardcoded API secrets or redacted inline credentials in headers
+    secret_re = re.compile(r"Bearer\s+[A-Za-z0-9._*-]{6,}|sk-[A-Za-z0-9_-]{6,}")
+    sensitive_headers = {"authorization", "x-api-key", "api-key", "apikey", "token"}
+    secret_seen: set[str] = set()
+    for node in nodes:
+        name = node["name"]
+        if name in secret_seen:
+            continue
+        headers = (node.get("parameters") or {}).get("headerParameters")
+        entries = headers.get("parameters") if isinstance(headers, dict) else None
+        chosen: tuple[list, str, str] | None = None
+        for index, entry in enumerate(entries or []):
+            if not isinstance(entry, dict):
+                continue
+            header_name = str(entry.get("name", "")).strip().lower()
+            value = entry.get("value")
+            if header_name not in sensitive_headers:
+                continue
+            if not isinstance(value, str) or "{{" in value or "$env" in value:
+                continue
+            env_name = "OPENAI_API_KEY" if header_name == "authorization" else "API_KEY"
+            prefix = "Bearer " if header_name == "authorization" else ""
+            chosen = (
+                ["headerParameters", "parameters", index, "value"],
+                f"={prefix}{{{{ $env.{env_name} }}}}",
+                ".".join(["headerParameters", "parameters", str(index), "value"]),
+            )
+            break
+        if chosen is None:
+            for path, value in _iter_strings(node.get("parameters") or {}, []):
+                if not isinstance(value, str) or "{{" in value or "$env" in value:
+                    continue
+                if not secret_re.search(value):
+                    continue
+                chosen = (
+                    list(path),
+                    "=Bearer {{ $env.OPENAI_API_KEY }}",
+                    ".".join(str(part) for part in path),
+                )
+                break
+        if chosen is None:
+            continue
+        fix_path, env_value, field_label = chosen
+        secret_seen.add(name)
+        add(
+            type=FindingType.HARDCODED_SECRET,
+            severity="high",
+            confidence="high",
+            nodes=[name],
+            evidence={"field": field_label, "placeholder": True},
+            explanation=(
+                f"{name} stores a hardcoded API credential in its parameters instead of an "
+                "environment expression or n8n credential."
+            ),
+            what="A literal secret in node parameters.",
+            problem="Hardcoded keys leak into exports and never rotate.",
+            proposed_fix="Replace the literal credential value with an environment expression.",
+            risk="Low: the expression reads the key from the environment at runtime.",
+            suggested_fix={
+                "type": "FIX_SECRET",
+                "node": name,
+                "path": fix_path,
+                "value": env_value,
+            },
+        )
+
+    # 2f. Likely property typos in expressions ($json.sesionId -> $json.sessionId)
+    token_counts: dict[str, int] = defaultdict(int)
+    token_locations: list[tuple[str, str, str]] = []
+    for node in nodes:
+        name = node["name"]
+        if set_names and name in set_names:
+            for field_name in _set_fields(node):
+                token_counts[field_name] += 1
+        for _, value in _iter_strings(node.get("parameters") or {}, []):
+            if not isinstance(value, str) or "$json" not in value:
+                continue
+            for match in re.finditer(r"\$json(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]\])", value):
+                token = match.group(1) or match.group(2)
+                if not token:
+                    continue
+                token_counts[token] += 1
+                token_locations.append((name, token, value))
+    typo_pairs: dict[tuple[str, str], str] = {}
+    for token, count in token_counts.items():
+        if count > 2:
+            continue
+        best = None
+        for other, other_count in token_counts.items():
+            if other == token or other_count <= count:
+                continue
+            ratio = _similar(token, other)
+            if ratio >= 0.85 and (best is None or ratio > best[1]):
+                best = (other, ratio)
+        if best is not None:
+            typo_pairs[(token, best[0])] = best[0]
+    reported_typos: set[tuple[str, str, str]] = set()
+    for node_name, token, _value in token_locations:
+        if (token, token) in typo_pairs:
+            continue
+        suggestion = next((other for (typo, other) in typo_pairs if typo == token), None)
+        if not suggestion or suggestion == token:
+            continue
+        key = (node_name, token, suggestion)
+        if key in reported_typos:
+            continue
+        reported_typos.add(key)
+        add(
+            type=FindingType.BROKEN_EXPRESSION,
+            severity="high",
+            confidence="medium",
+            nodes=[node_name],
+            evidence={"node": node_name, "expression_token": token, "suggested_token": suggestion},
+            explanation=(
+                f"{node_name} reads '$json.{token}', which never appears anywhere else; "
+                f"the workflow uses '$json.{suggestion}' instead."
+            ),
+            what="An expression references a misspelled property.",
+            problem="The expression silently resolves to empty, breaking the node's behavior.",
+            proposed_fix=f"Replace '{token}' with '{suggestion}' in {node_name}.",
+            risk="Low: corrects an obvious typo present elsewhere in the workflow.",
+            suggested_fix={"type": "FIX_EXPRESSION", "node": node_name, "from": token, "to": suggestion},
+        )
+
     # 3. Retry-heavy nodes
     if metrics.retry_rate is not None and metrics.retry_rate >= settings.retry_heavy_threshold:
         retry_nodes = sorted(
@@ -274,12 +626,26 @@ def detect_findings(
             suggested_fix={"type": "REWRITE_REFS", "node": name, "references": refs},
         )
 
-    # 5. Dead nodes (flagged for review only, never auto-removed)
+    # 5. Dead nodes: statically unreachable nodes are proposed for removal
     triggers = [node["name"] for node in nodes if is_trigger_node(node)]
+    subnodes: set[str] = set()
+    for source, outputs in (workflow.get("connections") or {}).items():
+        for conn_type, branches in (outputs or {}).items():
+            if not str(conn_type).startswith("ai_"):
+                continue
+            subnodes.add(source)
+            for branch in branches or []:
+                if isinstance(branch, list):
+                    for edge in branch:
+                        if isinstance(edge, dict) and edge.get("node"):
+                            subnodes.add(edge["node"])
+    for node in nodes:
+        if "langchain" in str(node.get("type", "")).lower():
+            subnodes.add(node["name"])
     stats_available = metrics.executions_used > 0
     for node in nodes:
         name = node["name"]
-        if is_trigger_node(node):
+        if is_trigger_node(node) or name in subnodes:
             continue
         reachable = any(
             name in graph and trigger in graph and nx.has_path(graph, trigger, name)
@@ -300,9 +666,10 @@ def detect_findings(
             explanation = "No incoming path from any trigger: statically unreachable (high confidence). Review."
             confidence = "high"
             executed_count = executed
+        removable = not reachable and confidence == "high"
         add(
             type=FindingType.DEAD_NODE,
-            severity="low",
+            severity="low" if not removable else "medium",
             confidence=confidence,
             nodes=[name],
             evidence={
@@ -314,9 +681,17 @@ def detect_findings(
             explanation=explanation,
             what="A node that never ran in the sampled history or cannot be reached.",
             problem="Unused steps add confusion and may hide stale logic.",
-            proposed_fix="Flagged for review only; not removed automatically.",
-            risk="Low: may be a rare fallback path.",
-            suggested_fix={"type": "REVIEW_ONLY", "nodes": [name]},
+            proposed_fix=(
+                f"Remove {name}: no path from any trigger reaches it."
+                if removable
+                else "Flagged for review only; kept in case this is a rare fallback path."
+            ),
+            risk="Low: no trigger can reach this node, so removal cannot change execution.",
+            suggested_fix=(
+                {"type": "REMOVE_DEAD", "node": name}
+                if removable
+                else {"type": "REVIEW_ONLY", "nodes": [name]}
+            ),
         )
 
     return findings

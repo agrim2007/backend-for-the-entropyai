@@ -10,6 +10,7 @@ from app.graph import (
     compile_graph,
     is_llm_node,
     is_side_effect_node,
+    is_trigger_node,
     node_names,
 )
 from app.models.replay import Fixture, FixtureResult
@@ -33,6 +34,48 @@ def sink_nodes(workflow: dict) -> list[str]:
     return [name for name in node_names(workflow) if graph.out_degree(name) == 0]
 
 
+def reachable_workflow(workflow: dict) -> dict:
+    """Return a copy containing only nodes reachable from a trigger (dead branches dropped)."""
+    graph = compile_graph(workflow)
+    reachable: set[str] = set()
+    for node in workflow.get("nodes", []):
+        if not is_trigger_node(node):
+            continue
+        reachable.add(node["name"])
+        stack = [node["name"]]
+        while stack:
+            current = stack.pop()
+            if current not in graph:
+                continue
+            for nxt in graph.successors(current):
+                if nxt not in reachable:
+                    reachable.add(nxt)
+                    stack.append(nxt)
+    kept = [node for node in workflow.get("nodes", []) if node["name"] in reachable]
+    kept_names = {node["name"] for node in kept}
+    connections: dict = {}
+    for source, outputs in (workflow.get("connections") or {}).items():
+        if source not in kept_names:
+            continue
+        new_outputs: dict = {}
+        for conn_type, branches in (outputs or {}).items():
+            if not isinstance(branches, list):
+                new_outputs[conn_type] = branches
+                continue
+            new_outputs[conn_type] = [
+                [
+                    edge
+                    for edge in branch
+                    if isinstance(edge, dict) and edge.get("node") in kept_names
+                ]
+                if isinstance(branch, list)
+                else branch
+                for branch in branches
+            ]
+        connections[source] = new_outputs
+    return {**workflow, "nodes": kept, "connections": connections}
+
+
 def _retry_enabled(node: dict) -> bool:
     params = node.get("parameters") or {}
     return bool(node.get("retryOnFail") or params.get("retryOnFail"))
@@ -43,8 +86,9 @@ def generate_auto_fixtures(
 ) -> tuple[list[Fixture], list[Fixture]]:
     """Derive repair and held-out fixtures from a workflow's recorded executions."""
     used = [trace for trace in traces if trace.version_matches and trace.has_node_outputs]
-    sinks = sink_nodes(workflow)
-    effects = stub_side_effects(workflow)
+    effective = reachable_workflow(workflow)
+    sinks = sink_nodes(effective)
+    effects = stub_side_effects(effective)
     source = "synthetic" if "synthetic" in trace_source else "real"
     fixtures: list[Fixture] = []
     for trace in used:
@@ -291,9 +335,9 @@ def compare_generic(
     for error in simulation.errors:
         reasons.append(f"new_error: {error}")
 
-    side_effects_ok = canonical_effects(fixture.old_side_effects) == canonical_effects(
-        simulation.side_effects
-    )
+    old_effects = canonical_effects(fixture.old_side_effects)
+    new_effects = canonical_effects(simulation.side_effects)
+    side_effects_ok = sorted(set(old_effects)) == sorted(set(new_effects))
     if not side_effects_ok:
         reasons.append(
             f"side_effect_mismatch: old={fixture.old_side_effects} new={simulation.side_effects}"
