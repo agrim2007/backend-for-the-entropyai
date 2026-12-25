@@ -1,0 +1,274 @@
+{
+  "id": "wf_recruitment",
+  "name": "Recruitment Screening",
+  "active": false,
+  "versionId": "v1-2026-01-10",
+  "createdAt": "2026-01-01T09:00:00Z",
+  "updatedAt": "2026-01-10T09:00:00Z",
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Resume Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [
+        80,
+        300
+      ],
+      "parameters": {
+        "target_role": "Backend Engineer"
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { text: $json.resume_text } }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Summary A",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "task": "summarize",
+        "text": "Summarize the candidate resume below in 3 concise bullet points.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "summary": "string"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Summary B",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "task": "summarize",
+        "text": "Summarize the candidate resume below in 3 concise bullet points.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "summary": "string"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Skills",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "task": "evaluate",
+        "text": "Evaluate the candidate's skills for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "score": "number"
+        }
+      },
+      "retryOnFail": true
+    },
+    {
+      "id": "n6",
+      "name": "Experience",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "task": "evaluate",
+        "text": "Evaluate the candidate's work experience for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "score": "number"
+        }
+      },
+      "retryOnFail": true
+    },
+    {
+      "id": "n7",
+      "name": "Fit",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "task": "evaluate",
+        "text": "Evaluate the candidate's overall fit for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}\n\nSummary: {{ $node[\"Summary B\"].json[\"summary\"] }}",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "score": "number"
+        }
+      },
+      "retryOnFail": true
+    },
+    {
+      "id": "n8",
+      "name": "Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "to": "hiring@example.com",
+        "subject": "Screening result",
+        "message": "Candidate scored {{ $node[\"Experience\"].json[\"score\"] }}"
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Save Record",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1080,
+        300
+      ],
+      "parameters": {
+        "operation": "insert",
+        "table": "candidates",
+        "scoring": {
+          "weights": {
+            "skills": 0.4,
+            "experience": 0.35,
+            "fit": 0.25
+          },
+          "shortlist_threshold": 70
+        },
+        "schema_validation": true,
+        "output_format": "standard",
+        "payload_note": "Saved after notification {{ $node[\"Notification\"].json[\"sent\"] }}"
+      }
+    }
+  ],
+  "connections": {
+    "Resume Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Summary A",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary A": {
+      "main": [
+        [
+          {
+            "node": "Skills",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Experience",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary B": {
+      "main": [
+        [
+          {
+            "node": "Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skills": {
+      "main": [
+        [
+          {
+            "node": "Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Experience": {
+      "main": [
+        [
+          {
+            "node": "Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fit": {
+      "main": [
+        [
+          {
+            "node": "Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notification": {
+      "main": [
+        [
+          {
+            "node": "Save Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

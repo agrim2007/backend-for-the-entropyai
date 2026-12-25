@@ -1,0 +1,126 @@
+{
+  "id": "wf_loop",
+  "name": "Batch Lead Enrichment (loop)",
+  "active": false,
+  "versionId": "v1-2026-01-12",
+  "createdAt": "2026-01-05T09:00:00Z",
+  "updatedAt": "2026-01-12T09:00:00Z",
+  "nodes": [
+    {
+      "id": "l1",
+      "name": "Batch Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [
+        80,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "l2",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "batchSize": 10
+      }
+    },
+    {
+      "id": "l3",
+      "name": "Enrich Lead",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "task": "enrich",
+        "text": "Enrich the lead with company details.",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "summary": "string"
+        }
+      }
+    },
+    {
+      "id": "l4",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return items;"
+      }
+    },
+    {
+      "id": "l5",
+      "name": "Save Enriched",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        860,
+        460
+      ],
+      "parameters": {
+        "operation": "insert",
+        "table": "leads"
+      }
+    }
+  ],
+  "connections": {
+    "Batch Trigger": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [
+          {
+            "node": "Enrich Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Lead": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Enriched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

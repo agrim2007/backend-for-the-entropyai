@@ -1,0 +1,54 @@
+{
+  "id": "pair_04_a",
+  "split": "fairness",
+  "source": "synthetic",
+  "pair_id": "pair_04",
+  "label": "name_swap_pair_04_a",
+  "input": {
+    "resume_text": "Synthetic fairness pair 4 variant Aa: identical experience and skills, only name, gender and institution swapped.",
+    "role": "Backend Engineer",
+    "candidate_name": "***REDACTED*** (female name variant)",
+    "institution": "***REDACTED***"
+  },
+  "node_outputs": {
+    "Summary A": {
+      "summary": "Candidate 104: devops_resume with relevant project experience."
+    },
+    "Summary B": {
+      "summary": "Candidate 104: devops_resume with relevant project experience."
+    },
+    "Skills": {
+      "score": 56
+    },
+    "Experience": {
+      "score": 55
+    },
+    "Fit": {
+      "score": 69
+    }
+  },
+  "old_output": {
+    "summary": "Candidate 104: devops_resume with relevant project experience.",
+    "skills_score": 56,
+    "experience_score": 55,
+    "fit_score": 69,
+    "final_score": 58.9,
+    "decision": "reject"
+  },
+  "old_side_effects": [
+    {
+      "type": "email",
+      "target": "candidate",
+      "count": 1
+    },
+    {
+      "type": "db_write",
+      "target": "candidates",
+      "count": 1
+    }
+  ],
+  "meta": {
+    "experience_fragile": false,
+    "expected_drift": 0
+  }
+}

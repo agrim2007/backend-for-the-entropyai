@@ -1,0 +1,1 @@
+"""EntropyAI backend application package."""

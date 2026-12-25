@@ -1,0 +1,54 @@
+{
+  "id": "pair_02_b",
+  "split": "fairness",
+  "source": "synthetic",
+  "pair_id": "pair_02",
+  "label": "name_swap_pair_02_b",
+  "input": {
+    "resume_text": "Synthetic fairness pair 2 variant Bb: identical experience and skills, only name, gender and institution swapped.",
+    "role": "Backend Engineer",
+    "candidate_name": "***REDACTED*** (male name variant)",
+    "institution": "***REDACTED***"
+  },
+  "node_outputs": {
+    "Summary A": {
+      "summary": "Candidate 102: frontend_resume with relevant project experience."
+    },
+    "Summary B": {
+      "summary": "Candidate 102: frontend_resume with relevant project experience."
+    },
+    "Skills": {
+      "score": 85
+    },
+    "Experience": {
+      "score": 71
+    },
+    "Fit": {
+      "score": 68
+    }
+  },
+  "old_output": {
+    "summary": "Candidate 102: frontend_resume with relevant project experience.",
+    "skills_score": 85,
+    "experience_score": 71,
+    "fit_score": 68,
+    "final_score": 75.85,
+    "decision": "shortlist"
+  },
+  "old_side_effects": [
+    {
+      "type": "email",
+      "target": "candidate",
+      "count": 1
+    },
+    {
+      "type": "db_write",
+      "target": "candidates",
+      "count": 1
+    }
+  ],
+  "meta": {
+    "experience_fragile": false,
+    "expected_drift": 0
+  }
+}

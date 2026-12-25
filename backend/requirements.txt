@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+pydantic
+networkx
+httpx
+sqlmodel
+python-dotenv
+mcp
+pytest
+ruff

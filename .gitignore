@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Env and local state
+.env
+entropyai.db
+backend/entropyai.db
+*.db
+*.sqlite3
+data/backups/
+data/workflows/created/
+data/originals/
+
+# Node
+node_modules/
+dist/

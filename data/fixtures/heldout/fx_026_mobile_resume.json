@@ -1,0 +1,53 @@
+{
+  "id": "fx_026_mobile_resume",
+  "split": "heldout",
+  "source": "synthetic",
+  "pair_id": null,
+  "label": "mobile_resume",
+  "input": {
+    "resume_text": "Synthetic candidate resume #26. Five years building backend services, APIs and data pipelines; led small teams and shipped reliable systems.",
+    "role": "Backend Engineer",
+    "candidate_name": "***REDACTED***"
+  },
+  "node_outputs": {
+    "Summary A": {
+      "summary": "Candidate 26: mobile_resume with relevant project experience."
+    },
+    "Summary B": {
+      "summary": "Candidate 26: mobile_resume with relevant project experience."
+    },
+    "Skills": {
+      "score": 62
+    },
+    "Experience": {
+      "score": 90
+    },
+    "Fit": {
+      "score": 90
+    }
+  },
+  "old_output": {
+    "summary": "Candidate 26: mobile_resume with relevant project experience.",
+    "skills_score": 62,
+    "experience_score": 90,
+    "fit_score": 90,
+    "final_score": 78.8,
+    "decision": "shortlist"
+  },
+  "old_side_effects": [
+    {
+      "type": "email",
+      "target": "candidate",
+      "count": 1
+    },
+    {
+      "type": "db_write",
+      "target": "candidates",
+      "count": 1
+    }
+  ],
+  "meta": {
+    "experience_fragile": false,
+    "expected_drift": 0
+  }
+}

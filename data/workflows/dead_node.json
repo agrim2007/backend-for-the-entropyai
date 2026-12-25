@@ -1,0 +1,117 @@
+{
+  "id": "wf_dead_node",
+  "name": "Support Ticket Triage",
+  "active": false,
+  "versionId": "v1-2026-01-15",
+  "createdAt": "2026-01-08T09:00:00Z",
+  "updatedAt": "2026-01-15T09:00:00Z",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Ticket Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [
+        80,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d2",
+      "name": "Classify Ticket",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "position": [
+        280,
+        300
+      ],
+      "parameters": {
+        "task": "classify",
+        "text": "Classify the support ticket and draft a short reply.",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "response_schema": {
+          "summary": "string"
+        }
+      }
+    },
+    {
+      "id": "d3",
+      "name": "Manual Review Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        520,
+        120
+      ],
+      "parameters": {
+        "to": "review@example.com",
+        "subject": "Manual review needed?"
+      }
+    },
+    {
+      "id": "d4",
+      "name": "Send Reply",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        520,
+        420
+      ],
+      "parameters": {
+        "to": "customer@example.com",
+        "subject": "Re: your ticket"
+      }
+    },
+    {
+      "id": "d5",
+      "name": "Save Ticket",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        760,
+        420
+      ],
+      "parameters": {
+        "operation": "insert",
+        "table": "tickets"
+      }
+    }
+  ],
+  "connections": {
+    "Ticket Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Ticket": {
+      "main": [
+        [
+          {
+            "node": "Manual Review Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reply": {
+      "main": [
+        [
+          {
+            "node": "Save Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

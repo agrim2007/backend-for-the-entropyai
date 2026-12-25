@@ -1,0 +1,53 @@
+{
+  "id": "fx_011_backend_resume",
+  "split": "repair",
+  "source": "synthetic",
+  "pair_id": null,
+  "label": "backend_resume",
+  "input": {
+    "resume_text": "Synthetic candidate resume #11. Five years building backend services, APIs and data pipelines; led small teams and shipped reliable systems.",
+    "role": "Backend Engineer",
+    "candidate_name": "***REDACTED***"
+  },
+  "node_outputs": {
+    "Summary A": {
+      "summary": "Candidate 11: backend_resume with relevant project experience."
+    },
+    "Summary B": {
+      "summary": "Candidate 11: backend_resume with relevant project experience."
+    },
+    "Skills": {
+      "score": 73
+    },
+    "Experience": {
+      "score": 68
+    },
+    "Fit": {
+      "score": 61
+    }
+  },
+  "old_output": {
+    "summary": "Candidate 11: backend_resume with relevant project experience.",
+    "skills_score": 73,
+    "experience_score": 68,
+    "fit_score": 61,
+    "final_score": 68.25,
+    "decision": "reject"
+  },
+  "old_side_effects": [
+    {
+      "type": "email",
+      "target": "candidate",
+      "count": 1
+    },
+    {
+      "type": "db_write",
+      "target": "candidates",
+      "count": 1
+    }
+  ],
+  "meta": {
+    "experience_fragile": false,
+    "expected_drift": 0
+  }
+}

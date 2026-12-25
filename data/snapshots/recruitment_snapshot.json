@@ -1,0 +1,6716 @@
+{
+  "workflow_id": "wf_recruitment",
+  "source_mode": "file",
+  "trace_mode": "synthetic",
+  "workflow": {
+    "id": "wf_recruitment",
+    "name": "Recruitment Screening",
+    "active": false,
+    "versionId": "v1-2026-01-10",
+    "createdAt": "2026-01-01T09:00:00Z",
+    "updatedAt": "2026-01-10T09:00:00Z",
+    "settings": {
+      "executionOrder": "v1",
+      "saveDataSuccessExecution": "all"
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "name": "Resume Trigger",
+        "type": "n8n-nodes-base.manualTrigger",
+        "position": [
+          80,
+          300
+        ],
+        "parameters": {
+          "target_role": "Backend Engineer"
+        }
+      },
+      {
+        "id": "n2",
+        "name": "Extract Text",
+        "type": "n8n-nodes-base.code",
+        "position": [
+          260,
+          300
+        ],
+        "parameters": {
+          "jsCode": "return [{ json: { text: $json.resume_text } }];"
+        }
+      },
+      {
+        "id": "n3",
+        "name": "Summary A",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "position": [
+          500,
+          200
+        ],
+        "parameters": {
+          "task": "summarize",
+          "text": "Summarize the candidate resume below in 3 concise bullet points.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+          "model": "gpt-4o-mini",
+          "temperature": 0.2,
+          "response_schema": {
+            "summary": "string"
+          }
+        }
+      },
+      {
+        "id": "n4",
+        "name": "Summary B",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "position": [
+          500,
+          200
+        ],
+        "parameters": {
+          "task": "summarize",
+          "text": "Summarize the candidate resume below in 3 concise bullet points.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+          "model": "gpt-4o-mini",
+          "temperature": 0.2,
+          "response_schema": {
+            "summary": "string"
+          }
+        }
+      },
+      {
+        "id": "n5",
+        "name": "Skills",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "position": [
+          500,
+          200
+        ],
+        "parameters": {
+          "task": "evaluate",
+          "text": "Evaluate the candidate's skills for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+          "model": "gpt-4o-mini",
+          "temperature": 0.2,
+          "response_schema": {
+            "score": "number"
+          }
+        },
+        "retryOnFail": true
+      },
+      {
+        "id": "n6",
+        "name": "Experience",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "position": [
+          500,
+          200
+        ],
+        "parameters": {
+          "task": "evaluate",
+          "text": "Evaluate the candidate's work experience for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}",
+          "model": "gpt-4o-mini",
+          "temperature": 0.2,
+          "response_schema": {
+            "score": "number"
+          }
+        },
+        "retryOnFail": true
+      },
+      {
+        "id": "n7",
+        "name": "Fit",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "position": [
+          500,
+          200
+        ],
+        "parameters": {
+          "task": "evaluate",
+          "text": "Evaluate the candidate's overall fit for the role on a scale of 0 to 100, using only the resume text.\n\nResume: {{ $node[\"Extract Text\"].json[\"text\"] }}\n\nSummary: {{ $node[\"Summary B\"].json[\"summary\"] }}",
+          "model": "gpt-4o-mini",
+          "temperature": 0.2,
+          "response_schema": {
+            "score": "number"
+          }
+        },
+        "retryOnFail": true
+      },
+      {
+        "id": "n8",
+        "name": "Notification",
+        "type": "n8n-nodes-base.emailSend",
+        "position": [
+          900,
+          300
+        ],
+        "parameters": {
+          "to": "***REDACTED***",
+          "subject": "Screening result",
+          "message": "Candidate scored {{ $node[\"Experience\"].json[\"score\"] }}"
+        }
+      },
+      {
+        "id": "n9",
+        "name": "Save Record",
+        "type": "n8n-nodes-base.postgres",
+        "position": [
+          1080,
+          300
+        ],
+        "parameters": {
+          "operation": "insert",
+          "table": "candidates",
+          "scoring": {
+            "weights": {
+              "skills": 0.4,
+              "experience": 0.35,
+              "fit": 0.25
+            },
+            "shortlist_threshold": 70
+          },
+          "schema_validation": true,
+          "output_format": "standard",
+          "payload_note": "Saved after notification {{ $node[\"Notification\"].json[\"sent\"] }}"
+        }
+      }
+    ],
+    "connections": {
+      "Resume Trigger": {
+        "main": [
+          [
+            {
+              "node": "Extract Text",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Summary B",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Extract Text": {
+        "main": [
+          [
+            {
+              "node": "Summary A",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Summary A": {
+        "main": [
+          [
+            {
+              "node": "Skills",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Experience",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Fit",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Summary B": {
+        "main": [
+          [
+            {
+              "node": "Notification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Skills": {
+        "main": [
+          [
+            {
+              "node": "Notification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Experience": {
+        "main": [
+          [
+            {
+              "node": "Notification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Fit": {
+        "main": [
+          [
+            {
+              "node": "Notification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notification": {
+        "main": [
+          [
+            {
+              "node": "Save Record",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    }
+  },
+  "traces": [
+    {
+      "execution_id": "wf_recruitment_exec_001",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:01:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #1"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #1"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 75
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 59
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #1",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_002",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:02:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #2"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #2"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 69
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 58
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #2",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_003",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:03:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #3"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #3"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 56
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 90
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #3",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_004",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:04:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #4"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #4"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 77
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #4",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_005",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:05:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #5"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #5"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 66
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #5",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_006",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:06:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #6"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #6"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 74
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 82
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #6",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_007",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:07:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #7"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #7"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 82
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 88
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 1,
+          "output": {
+            "score": 71
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #7",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_008",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:08:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #8"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #8"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 65
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #8",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_009",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:09:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #9"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #9"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 59
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #9",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_010",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:10:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #10"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #10"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 70
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 78
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #10",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_011",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:11:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #11"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #11"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 69
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #11",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_012",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:12:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #12"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #12"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 61
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 76
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #12",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_013",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:13:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #13"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #13"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 79
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #13",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_014",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:14:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #14"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #14"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 91
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 59
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #14",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_015",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:15:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #15"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #15"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 87
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 70
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 66
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #15",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_016",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:16:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #16"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #16"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 87
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 88
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 80
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #16",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_017",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:17:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #17"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #17"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 64
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 74
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #17",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_018",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:18:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #18"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #18"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 85
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 76
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #18",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_019",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:19:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #19"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #19"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 79
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 1,
+          "output": {
+            "score": 82
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #19",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_020",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:20:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #20"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #20"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 86
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 88
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #20",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_021",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:21:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #21"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #21"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 69
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 86
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #21",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_022",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:22:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #22"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #22"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 75
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 83
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 65
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #22",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_023",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:23:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #23"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #23"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 76
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 71
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #23",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_024",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:24:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #24"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #24"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 64
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 68
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #24",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_025",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:25:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #25"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #25"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 74
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 89
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 62
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #25",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_026",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:26:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #26"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #26"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 90
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 58
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 88
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #26",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_027",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:27:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #27"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #27"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 76
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 90
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 89
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #27",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_028",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:28:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #28"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #28"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 82
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 61
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 1,
+          "output": {
+            "score": 79
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #28",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_029",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:29:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #29"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #29"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 71
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 56
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #29",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_030",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:30:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #30"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #30"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 70
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 78
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #30",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_031",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:31:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #31"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #31"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 68
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 56
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #31",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_032",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:32:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #32"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #32"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 66
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #32",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_033",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:33:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #33"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #33"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 85
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #33",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_034",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:34:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #34"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #34"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 91
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 89
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #34",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_035",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:35:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #35"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #35"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 91
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 72
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #35",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_036",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:36:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #36"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #36"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 85
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 75
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #36",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_037",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:37:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #37"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #37"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 79
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 1,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #37",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_038",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:38:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #38"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #38"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 62
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 73
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #38",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_039",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:39:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #39"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #39"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 80
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #39",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_040",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:40:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #40"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Solid candidate profile #40"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 76
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 66
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #40",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_041",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:41:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #41"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #41"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 75
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 79
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #41",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_042",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:42:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #42"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #42"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 87
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 81
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 57
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #42",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_043",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:43:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #43"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #43"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 77
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 69
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 86
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #43",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_044",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:44:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #44"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #44"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 65
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 80
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 1,
+          "output": {
+            "score": 55
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #44",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_045",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "v1-2026-01-10",
+      "started_at": "2026-01-10T09:45:00Z",
+      "status": "success",
+      "duration_ms": 12000,
+      "cost_inr": 5.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #45"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Promising candidate profile #45"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 59
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 64
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 61
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Save Record",
+          "node_type": "n8n-nodes-base.postgres",
+          "status": "success",
+          "start_ms": 11000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #45",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": true,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_046",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "prev-v1-2026-01-10",
+      "started_at": "2026-01-10T09:46:00Z",
+      "status": "success",
+      "duration_ms": 11000,
+      "cost_inr": 4.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #46"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Mixed candidate profile #46"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 92
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 66
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 87
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #46",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": false,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_047",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "prev-v1-2026-01-10",
+      "started_at": "2026-01-10T09:47:00Z",
+      "status": "success",
+      "duration_ms": 11000,
+      "cost_inr": 4.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #47"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #47"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 62
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #47",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": false,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_048",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "prev-v1-2026-01-10",
+      "started_at": "2026-01-10T09:48:00Z",
+      "status": "success",
+      "duration_ms": 11000,
+      "cost_inr": 4.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #48"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #48"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 77
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 67
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 60
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #48",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": false,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_049",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "prev-v1-2026-01-10",
+      "started_at": "2026-01-10T09:49:00Z",
+      "status": "success",
+      "duration_ms": 11000,
+      "cost_inr": 4.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #49"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Strong candidate profile #49"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 92
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 63
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 59
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #49",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": false,
+      "has_node_outputs": true
+    },
+    {
+      "execution_id": "wf_recruitment_exec_050",
+      "workflow_id": "wf_recruitment",
+      "workflow_version_id": "prev-v1-2026-01-10",
+      "started_at": "2026-01-10T09:50:00Z",
+      "status": "success",
+      "duration_ms": 11000,
+      "cost_inr": 4.0,
+      "node_runs": [
+        {
+          "node_name": "Resume Trigger",
+          "node_type": "n8n-nodes-base.manualTrigger",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 0,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Extract Text",
+          "node_type": "n8n-nodes-base.code",
+          "status": "success",
+          "start_ms": 0,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary B",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 1000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #50"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Summary A",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 3000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "summary": "Relevant candidate profile #50"
+          },
+          "error": null
+        },
+        {
+          "node_name": "Skills",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 5000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 91
+          },
+          "error": null
+        },
+        {
+          "node_name": "Experience",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 7000,
+          "duration_ms": 2000,
+          "retries": 0,
+          "output": {
+            "score": 84
+          },
+          "error": null
+        },
+        {
+          "node_name": "Fit",
+          "node_type": "@n8n/n8n-nodes-langchain.chainLlm",
+          "status": "success",
+          "start_ms": 9000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "score": 85
+          },
+          "error": null
+        },
+        {
+          "node_name": "Notification",
+          "node_type": "n8n-nodes-base.emailSend",
+          "status": "success",
+          "start_ms": 10000,
+          "duration_ms": 1000,
+          "retries": 0,
+          "output": {
+            "ok": true,
+            "items": 1
+          },
+          "error": null
+        }
+      ],
+      "trigger_input": {
+        "resume_text": "Synthetic candidate resume #50",
+        "email": "***REDACTED***",
+        "source": "synthetic"
+      },
+      "version_matches": false,
+      "has_node_outputs": true
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "fx_024_devops_resume",
+  "split": "heldout",
+  "source": "synthetic",
+  "pair_id": null,
+  "label": "devops_resume",
+  "input": {
+    "resume_text": "Synthetic candidate resume #24. Five years building backend services, APIs and data pipelines; led small teams and shipped reliable systems.",
+    "role": "Backend Engineer",
+    "candidate_name": "***REDACTED***"
+  },
+  "node_outputs": {
+    "Summary A": {
+      "summary": "Candidate 24: devops_resume with relevant project experience."
+    },
+    "Summary B": {
+      "summary": "Candidate 24: devops_resume with relevant project experience."
+    },
+    "Skills": {
+      "score": 73
+    },
+    "Experience": {
+      "score": 46
+    },
+    "Fit": {
+      "score": 78
+    }
+  },
+  "old_output": {
+    "summary": "Candidate 24: devops_resume with relevant project experience.",
+    "skills_score": 73,
+    "experience_score": 46,
+    "fit_score": 78,
+    "final_score": 64.8,
+    "decision": "reject"
+  },
+  "old_side_effects": [
+    {
+      "type": "email",
+      "target": "candidate",
+      "count": 1
+    },
+    {
+      "type": "db_write",
+      "target": "candidates",
+      "count": 1
+    }
+  ],
+  "meta": {
+    "experience_fragile": false,
+    "expected_drift": 0
+  }
+}
