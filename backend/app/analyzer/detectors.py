@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 from collections import defaultdict
 from difflib import SequenceMatcher
+from urllib.parse import urlparse
 
 import networkx as nx
 
@@ -258,6 +260,112 @@ def detect_findings(
             suggested_fix={"type": "CONSOLIDATE", "nodes": names, "new_name": "+".join(names)},
         )
 
+    # 2a. Multiple triggers feeding the same workflow
+    trigger_nodes = [node for node in nodes if is_trigger_node(node)]
+    if len(trigger_nodes) > 1:
+        def _trigger_rank(node: dict) -> tuple[int, int]:
+            node_type = str(node.get("type", "")).lower()
+            method = str((node.get("parameters") or {}).get("httpMethod", "")).upper()
+            if "webhook" in node_type and method == "POST":
+                return (0, 0)
+            if "webhook" in node_type:
+                return (1, 0)
+            if "schedule" in node_type:
+                return (2, 0)
+            return (3, 0)
+
+        ordered_triggers = sorted(trigger_nodes, key=_trigger_rank)
+        keep_trigger = ordered_triggers[0]["name"]
+        extra_triggers = [node["name"] for node in ordered_triggers[1:]]
+        add(
+            type=FindingType.MULTIPLE_TRIGGERS,
+            severity="high",
+            confidence="high",
+            nodes=[keep_trigger, *extra_triggers],
+            evidence={"keep": keep_trigger, "remove": extra_triggers},
+            explanation=(
+                f"{len(trigger_nodes)} triggers run this workflow: "
+                f"{', '.join(node['name'] for node in ordered_triggers)}. Keep {keep_trigger} and "
+                f"remove {', '.join(extra_triggers)} so a lead is not processed multiple times."
+            ),
+            what="Several trigger nodes start the same pipeline.",
+            problem="Every trigger can start a separate run for the same data, duplicating effects.",
+            proposed_fix=f"Keep {keep_trigger}, remove the other triggers and reconnect their paths to it.",
+            risk="Low: the kept trigger covers the entry point; duplicate runs are removed.",
+            suggested_fix={
+                "type": "DEDUPE_TRIGGERS",
+                "keep": keep_trigger,
+                "remove": extra_triggers,
+            },
+        )
+
+    # 2a2. Set assignment field names that misspell the referenced property
+    set_type_markers = ("n8n-nodes-base.set",)
+    for node in nodes:
+        node_type = str(node.get("type", "")).lower()
+        if not any(marker_name in node_type for marker_name in set_type_markers):
+            continue
+        params = node.get("parameters") or {}
+        entries = ((params.get("assignments") or {}).get("assignments")) or []
+        if not isinstance(entries, list):
+            continue
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                continue
+            field_name = str(entry.get("name", ""))
+            value = str(entry.get("value", ""))
+            match = re.search(
+                r"\$json(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]\])",
+                value,
+            )
+            if not match:
+                continue
+            source_name = match.group(1) or match.group(2)
+            if not source_name or source_name == field_name:
+                continue
+            if _similar(field_name, source_name) < 0.75:
+                continue
+            reference_count = 0
+            for other in nodes:
+                if other["name"] == node["name"]:
+                    continue
+                blob = json.dumps(other.get("parameters") or {}, ensure_ascii=False)
+                if re.search(rf"\$json(?:\.{re.escape(field_name)}|\[['\"]{re.escape(field_name)}['\"]\])", blob):
+                    reference_count += 1
+            if reference_count == 0:
+                continue
+            add(
+                type=FindingType.FIELD_NAME_TYPO,
+                severity="high",
+                confidence="high",
+                nodes=[node["name"]],
+                evidence={
+                    "node": node["name"],
+                    "assignment_index": index,
+                    "from": field_name,
+                    "to": source_name,
+                    "downstream_nodes": reference_count,
+                },
+                explanation=(
+                    f"{node['name']} renames the field to '{field_name}' while its value reads "
+                    f"$json.{source_name}; {reference_count} downstream node(s) read $json.{field_name}."
+                ),
+                what="A Set node renames a field with a typo.",
+                problem="Downstream nodes read a misspelled field and never see the intended value.",
+                proposed_fix=(
+                    f"Rename the assignment '{field_name}' to '{source_name}' in {node['name']} "
+                    f"and update the {reference_count} downstream $json.{field_name} references."
+                ),
+                risk="Low: only the typo is corrected; field values are unchanged.",
+                suggested_fix={
+                    "type": "FIX_FIELD_NAME",
+                    "node": node["name"],
+                    "assignment_index": index,
+                    "from": field_name,
+                    "to": source_name,
+                },
+            )
+
     # 2b. Duplicate model sub-nodes wired to the same agent consumer
     model_consumers: dict[str, frozenset[str]] = {}
     for source, outputs in (workflow.get("connections") or {}).items():
@@ -367,6 +475,60 @@ def detect_findings(
             suggested_fix={"type": "DEDUPE", "keep": keep, "remove": removed},
         )
 
+    # 2c2. Duplicate action nodes with identical parameters (Sheets, Gmail, etc.)
+    action_groups: dict[str, list[str]] = defaultdict(list)
+    excluded_action_types = (
+        "webhook",
+        "schedule",
+        "manualtrigger",
+        "set",
+        ".if",
+        "switch",
+        "code",
+        "merge",
+        "splitinbatches",
+        "function",
+        "respondtowebhook",
+        "httprequest",
+        "wait",
+    )
+    for node in nodes:
+        node_type = str(node.get("type", "")).lower()
+        if is_llm_node(node) or is_trigger_node(node):
+            continue
+        if any(marker_name in node_type for marker_name in excluded_action_types):
+            continue
+        params = {
+            key: value
+            for key, value in (node.get("parameters") or {}).items()
+            if key not in VOLATILE_PARAM_KEYS
+        }
+        digest = hashlib.sha256(
+            f"{node_type}|{json.dumps(params, sort_keys=True, default=str)}".encode()
+        ).hexdigest()
+        action_groups[digest].append(node["name"])
+    for digest, names in action_groups.items():
+        if len(names) < 2:
+            continue
+        keep = next((name for name in names if name not in loop_nodes), names[0])
+        removed = [name for name in names if name != keep]
+        add(
+            type=FindingType.DUPLICATE_ACTION,
+            severity="high",
+            confidence="high",
+            nodes=names,
+            evidence={"keep": keep, "remove": removed, "fingerprint": digest[:12]},
+            explanation=(
+                f"{', '.join(names)} perform the same action with identical settings; "
+                f"keep {keep} and remove {', '.join(removed)}."
+            ),
+            what="The same side-effect action is configured more than once.",
+            problem="Duplicate writes send the same lead to the same target multiple times.",
+            proposed_fix=f"Keep {keep} and remove {', '.join(removed)}; downstream steps stay connected.",
+            risk="Low: duplicates had identical parameters; replay checks the remaining path.",
+            suggested_fix={"type": "DEDUPE", "keep": keep, "remove": removed},
+        )
+
     # 2d. Redundant chained Set nodes
     main_successors: dict[str, list[str]] = defaultdict(list)
     for source, outputs in (workflow.get("connections") or {}).items():
@@ -444,17 +606,42 @@ def detect_findings(
             suggested_fix={"type": "DEDUPE", "keep": survivor, "remove": redundant},
         )
 
-    # 2e. Hardcoded API secrets or redacted inline credentials in headers
-    secret_re = re.compile(r"Bearer\s+[A-Za-z0-9._*-]{6,}|sk-[A-Za-z0-9_-]{6,}")
+    # 2e. Hardcoded API secrets or redacted inline credentials
+    secret_re = re.compile(
+        r"Bearer\s+[A-Za-z0-9._*-]{6,}|sk-[A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{6,}"
+    )
     sensitive_headers = {"authorization", "x-api-key", "api-key", "apikey", "token"}
+    secret_words = ("key", "secret", "token", "password", "credential")
+
+    def _env_for_value(field_label: str) -> str:
+        lower = field_label.lower()
+        if "sheet" in lower or "google" in lower:
+            return "GOOGLE_SHEETS_API_KEY"
+        if "openai" in lower:
+            return "OPENAI_API_KEY"
+        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", field_label).upper()
+        snake = re.sub(r"[^A-Z0-9]+", "_", snake).strip("_")
+        return snake or "API_KEY"
+
+    def _env_for_host(host: str) -> str:
+        labels = [part for part in host.lower().split(".") if part]
+        generic = {"api", "www", "com", "org", "net", "io", "co", "app", "cloud"}
+        meaningful = [label for label in labels if label not in generic]
+        if "openai" in labels or "openai" in meaningful:
+            return "OPENAI_API_KEY"
+        if meaningful:
+            return re.sub(r"[^A-Z0-9]+", "_", meaningful[0].upper()) + "_API_KEY"
+        return "API_KEY"
+
     secret_seen: set[str] = set()
     for node in nodes:
         name = node["name"]
         if name in secret_seen:
             continue
-        headers = (node.get("parameters") or {}).get("headerParameters")
-        entries = headers.get("parameters") if isinstance(headers, dict) else None
+        params = node.get("parameters") or {}
         chosen: tuple[list, str, str] | None = None
+        headers = params.get("headerParameters")
+        entries = headers.get("parameters") if isinstance(headers, dict) else None
         for index, entry in enumerate(entries or []):
             if not isinstance(entry, dict):
                 continue
@@ -464,7 +651,8 @@ def detect_findings(
                 continue
             if not isinstance(value, str) or "{{" in value or "$env" in value:
                 continue
-            env_name = "OPENAI_API_KEY" if header_name == "authorization" else "API_KEY"
+            host = urlparse(str(params.get("url", ""))).netloc
+            env_name = _env_for_host(host) if header_name == "authorization" else "API_KEY"
             prefix = "Bearer " if header_name == "authorization" else ""
             chosen = (
                 ["headerParameters", "parameters", index, "value"],
@@ -473,14 +661,52 @@ def detect_findings(
             )
             break
         if chosen is None:
-            for path, value in _iter_strings(node.get("parameters") or {}, []):
+            assignments = ((params.get("assignments") or {}).get("assignments")) or []
+            if isinstance(assignments, list):
+                for index, entry in enumerate(assignments):
+                    if not isinstance(entry, dict):
+                        continue
+                    field_name = str(entry.get("name", ""))
+                    value = entry.get("value")
+                    if not isinstance(value, str) or "{{" in value or "$env" in value:
+                        continue
+                    sensitive_name = any(word in field_name.lower() for word in secret_words)
+                    if not sensitive_name and not secret_re.search(value):
+                        continue
+                    env_name = _env_for_value(field_name)
+                    chosen = (
+                        ["assignments", "assignments", index, "value"],
+                        f"={{{{ $env.{env_name} }}}}",
+                        ".".join(["assignments", "assignments", str(index), "value"]),
+                    )
+                    break
+        if chosen is None:
+            placeholder_re = re.compile(
+                r"HARDCODED|DO_NOT_USE|PASTE[-_ ]?YOUR|YOUR[-_ ][A-Z]+[-_ ]?HERE",
+                re.IGNORECASE,
+            )
+            for path, value in _iter_strings(params, []):
                 if not isinstance(value, str) or "{{" in value or "$env" in value:
                     continue
-                if not secret_re.search(value):
+                if not secret_re.search(value) and not placeholder_re.search(value):
                     continue
+                host = urlparse(str(params.get("url", ""))).netloc
+                joined = " ".join(str(part) for part in path).lower()
+                node_type = str(node.get("type", "")).lower()
+                if host:
+                    env_name = _env_for_host(host)
+                elif "sheet" in joined or "sheet" in node_type:
+                    env_name = "GOOGLE_SHEET_ID"
+                elif "base" in joined or "airtable" in node_type:
+                    env_name = "AIRTABLE_BASE_ID"
+                elif "table" in joined:
+                    env_name = "AIRTABLE_TABLE_ID"
+                else:
+                    env_name = _env_for_value(joined or "value")
+                prefix = "Bearer " if value.strip().lower().startswith("bearer") else ""
                 chosen = (
                     list(path),
-                    "=Bearer {{ $env.OPENAI_API_KEY }}",
+                    f"={prefix}{{{{ $env.{env_name} }}}}",
                     ".".join(str(part) for part in path),
                 )
                 break
@@ -499,8 +725,8 @@ def detect_findings(
                 "environment expression or n8n credential."
             ),
             what="A literal secret in node parameters.",
-            problem="Hardcoded keys leak into exports and never rotate.",
-            proposed_fix="Replace the literal credential value with an environment expression.",
+            problem="Hardcoded keys leak into exports and keep passing downstream with payloads.",
+            proposed_fix="Replace the literal credential value with a matching environment expression.",
             risk="Low: the expression reads the key from the environment at runtime.",
             suggested_fix={
                 "type": "FIX_SECRET",
@@ -566,6 +792,59 @@ def detect_findings(
             proposed_fix=f"Replace '{token}' with '{suggestion}' in {node_name}.",
             risk="Low: corrects an obvious typo present elsewhere in the workflow.",
             suggested_fix={"type": "FIX_EXPRESSION", "node": node_name, "from": token, "to": suggestion},
+        )
+
+    # 2g. Wait cycles and self-loops that can hang or run forever
+    graph = compile_graph(workflow)
+    connections = workflow.get("connections") or {}
+    loop_edges: set[tuple[str, str]] = set()
+    for source, outputs in connections.items():
+        for branch_list in (outputs or {}).get("main", []) or []:
+            if not isinstance(branch_list, list):
+                continue
+            for edge in branch_list:
+                if isinstance(edge, dict) and edge.get("node") == source:
+                    loop_edges.add((source, source))
+    try:
+        cycles = list(itertools.islice(nx.simple_cycles(graph), 30))
+    except Exception:
+        cycles = []
+    by_name = {node["name"]: node for node in nodes}
+    for cycle in cycles:
+        if len(cycle) <= 1:
+            continue
+        for index, node_name in enumerate(cycle):
+            node = by_name.get(node_name)
+            if node is None:
+                continue
+            if "wait" in str(node.get("type", "")).lower():
+                loop_edges.add((node_name, cycle[(index + 1) % len(cycle)]))
+    if loop_edges:
+        ordered_edges = sorted(loop_edges)
+        affected = sorted({name for edge in ordered_edges for name in edge})
+        add(
+            type=FindingType.UNSAFE_LOOP,
+            severity="high",
+            confidence="high",
+            nodes=affected,
+            evidence={"remove_edges": [list(edge) for edge in ordered_edges]},
+            explanation=(
+                "Loop without a safe exit: "
+                + ", ".join(f"{source} -> {target}" for source, target in ordered_edges)
+                + ". These back-edges can pause a run indefinitely or spin a node on itself."
+            ),
+            what="A wait cycle or a node that connects back to itself.",
+            problem="Execution can hang on a 60-second wait loop or loop a batch node forever.",
+            proposed_fix=(
+                "Remove the back-edge(s): "
+                + ", ".join(f"{source} -> {target}" for source, target in ordered_edges)
+                + "."
+            ),
+            risk="Low: breaks an infinite loop; downstream steps remain connected.",
+            suggested_fix={
+                "type": "BREAK_LOOP",
+                "edges": [list(edge) for edge in ordered_edges],
+            },
         )
 
     # 3. Retry-heavy nodes

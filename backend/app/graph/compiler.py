@@ -97,6 +97,8 @@ def is_llm_node(node: dict) -> bool:
 def is_trigger_node(node: dict) -> bool:
     """Return True when the node starts a workflow run."""
     lowered = str(node.get("type", "")).lower()
+    if "respondtowebhook" in lowered:
+        return False
     return "trigger" in lowered or lowered.endswith("webhook")
 
 

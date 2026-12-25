@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -28,6 +30,65 @@ def aggregation_context(workflow: dict) -> dict:
         if isinstance(params.get("scoring"), dict):
             return params
     return {}
+
+
+def _main_adjacency(workflow: dict) -> dict[str, list[str]]:
+    adjacency: dict[str, list[str]] = {}
+    for source, outputs in (workflow.get("connections") or {}).items():
+        targets: list[str] = []
+        for branch in (outputs or {}).get("main", []) or []:
+            if isinstance(branch, list):
+                for edge in branch:
+                    if isinstance(edge, dict) and edge.get("node") and edge["node"] not in targets:
+                        targets.append(edge["node"])
+        adjacency[source] = targets
+    return adjacency
+
+
+def _reachable_without(
+    adjacency: dict[str, list[str]],
+    starts: list[str],
+    blocked_source: str,
+    blocked_target: str,
+) -> set[str]:
+    seen: set[str] = set(starts)
+    stack = list(starts)
+    while stack:
+        current = stack.pop()
+        for nxt in adjacency.get(current, []):
+            if current == blocked_source and nxt == blocked_target:
+                continue
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
+def _trigger_shortcut_edges(workflow: dict, keep: str, removed: list[str]) -> list[tuple[str, str]]:
+    adjacency = _main_adjacency(workflow)
+    for trigger in removed:
+        for target in adjacency.get(trigger, []):
+            adjacency.setdefault(keep, [])
+            if target not in adjacency[keep]:
+                adjacency[keep].append(target)
+    shortcuts: list[tuple[str, str]] = []
+    successors = list(adjacency.get(keep, []))
+    for successor in successors:
+        if successor == keep:
+            continue
+        others = [item for item in successors if item != successor]
+        if not others:
+            continue
+        reachable = _reachable_without(adjacency, others, keep, successor)
+        if successor in reachable:
+            shortcuts.append((keep, successor))
+    return shortcuts
+
+
+def _uses_json_token(node: dict, token: str) -> bool:
+    blob = json.dumps(node.get("parameters") or {}, ensure_ascii=False)
+    pattern = rf"\$json(?:\.{re.escape(token)}|\[['\"]{re.escape(token)}['\"]\])"
+    return bool(re.search(pattern, blob))
 
 
 def build_patch(
@@ -86,6 +147,7 @@ def build_patch(
         if finding.type in (
             FindingType.DUPLICATE_LLM,
             FindingType.DUPLICATE_HTTP,
+            FindingType.DUPLICATE_ACTION,
             FindingType.REDUNDANT_SET,
         ) and fix.get("remove"):
             keep = fix.get("keep") or (finding.nodes[0] if finding.nodes else None)
@@ -101,6 +163,51 @@ def build_patch(
                     continue
                 ops.append(PatchOp(op="remove_node", node=duplicate, redirect_to=keep))
                 handled_removals.add(duplicate)
+        elif finding.type == FindingType.MULTIPLE_TRIGGERS and fix_type == "DEDUPE_TRIGGERS":
+            keep_trigger = fix.get("keep")
+            removed_triggers = [
+                name for name in (fix.get("remove") or []) if name in existing_names
+            ]
+            if keep_trigger in existing_names and removed_triggers:
+                for trigger in removed_triggers:
+                    if trigger in handled_removals:
+                        continue
+                    ops.append(PatchOp(op="remove_node", node=trigger, redirect_to=keep_trigger))
+                    handled_removals.add(trigger)
+                for source, target in _trigger_shortcut_edges(
+                    workflow, keep_trigger, removed_triggers
+                ):
+                    ops.append(PatchOp(op="remove_edge", **{"from": source, "to": target}))
+        elif finding.type == FindingType.FIELD_NAME_TYPO and fix_type == "FIX_FIELD_NAME":
+            node_name = fix.get("node")
+            if node_name in existing_names:
+                index = int(fix.get("assignment_index", 0))
+                ops.append(
+                    PatchOp(
+                        op="set_param",
+                        node=node_name,
+                        path=["assignments", "assignments", index, "name"],
+                        value=fix.get("to"),
+                    )
+                )
+                old_token = str(fix.get("from") or "")
+                new_token = str(fix.get("to") or "")
+                if old_token and new_token:
+                    for other in workflow.get("nodes", []):
+                        if other["name"] == node_name:
+                            continue
+                        if _uses_json_token(other, old_token):
+                            ops.append(
+                                PatchOp(
+                                    op="replace_in_params",
+                                    node=other["name"],
+                                    **{"from": old_token, "to": new_token},
+                                )
+                            )
+        elif finding.type == FindingType.UNSAFE_LOOP and fix_type == "BREAK_LOOP":
+            for source, target in fix.get("edges") or []:
+                if source in existing_names and target in existing_names:
+                    ops.append(PatchOp(op="remove_edge", **{"from": source, "to": target}))
         elif finding.type == FindingType.DEAD_NODE and fix_type == "REMOVE_DEAD":
             node_name = fix.get("node")
             if (

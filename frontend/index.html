@@ -126,7 +126,7 @@ function mapWorkflow(meta,detail){
 function marksFor(wf){
   var out={};
   (wf.findings||[]).forEach(function(f){
-    var duplicateTypes=["DUPLICATE_LLM","DUPLICATE_HTTP","REDUNDANT_SET","RETRY_HEAVY"];
+    var duplicateTypes=["DUPLICATE_LLM","DUPLICATE_HTTP","DUPLICATE_ACTION","REDUNDANT_SET","RETRY_HEAVY","FIELD_NAME_TYPO","HARDCODED_SECRET","BROKEN_EXPRESSION","UNSAFE_LOOP"];
     var tone=duplicateTypes.indexOf(f.type)>=0?"dup":f.type==="MERGE_CANDIDATE"?"consolidate":f.type==="DEAD_NODE"?"dead":"coupling";
     var tag=String(f.type).replace(/_/g," ").toLowerCase();
     (f.nodes||[]).forEach(function(n){if(!out[n])out[n]={tone:tone,tag:tag}});

@@ -75,10 +75,20 @@ def remove_node(workflow: dict, name: str, redirect_to: str | None = None) -> No
                     new_branches.append(branch)
                     continue
                 new_branch = []
+                branch_targets = {
+                    edge.get("node")
+                    for edge in branch
+                    if isinstance(edge, dict)
+                }
                 for edge in branch:
                     if isinstance(edge, dict) and edge.get("node") == name:
-                        if redirect_to is not None and edge.get("node") != redirect_to:
+                        if (
+                            redirect_to is not None
+                            and source != redirect_to
+                            and redirect_to not in branch_targets
+                        ):
                             new_branch.append({**edge, "node": redirect_to})
+                            branch_targets.add(redirect_to)
                     else:
                         new_branch.append(edge)
                 new_branches.append(new_branch)
@@ -112,26 +122,8 @@ def remove_node(workflow: dict, name: str, redirect_to: str | None = None) -> No
                         existing[0].append({**edge})
                         existing_nodes.add(edge.get("node"))
             dest[conn_type] = existing
-    cleaned: dict[str, dict] = {}
-    for source, outputs in rebuilt.items():
-        cleaned_outputs: dict[str, Any] = {}
-        for conn_type, branches in (outputs or {}).items():
-            if not isinstance(branches, list):
-                cleaned_outputs[conn_type] = branches
-                continue
-            cleaned_outputs[conn_type] = [
-                [
-                    edge
-                    for edge in branch
-                    if not (isinstance(edge, dict) and edge.get("node") == source)
-                ]
-                if isinstance(branch, list)
-                else branch
-                for branch in branches
-            ]
-        cleaned[source] = cleaned_outputs
     workflow["nodes"] = [item for item in workflow["nodes"] if item["name"] != name]
-    workflow["connections"] = cleaned
+    workflow["connections"] = rebuilt
 
 
 def set_param(workflow: dict, node: str, path: list[Any], value: Any) -> None:
@@ -281,6 +273,39 @@ def merge_llm_nodes(workflow: dict, names: list[str], new_name: str) -> None:
     _rebuild_connections(workflow, new_edges)
 
 
+def remove_edge(workflow: dict, source: str, target: str) -> None:
+    """Remove one edge (all connection types) between source and target."""
+    if not source or not target:
+        raise PatchApplyError("remove_edge: 'from' and 'to' are required")
+    connections = workflow.get("connections") or {}
+    outputs = connections.get(source)
+    if not isinstance(outputs, dict):
+        raise PatchApplyError(f"remove_edge: source node '{source}' has no connections")
+    removed = False
+    updated: dict[str, Any] = {}
+    for conn_type, branches in outputs.items():
+        if not isinstance(branches, list):
+            updated[conn_type] = branches
+            continue
+        new_branches = []
+        for branch in branches:
+            if not isinstance(branch, list):
+                new_branches.append(branch)
+                continue
+            filtered = [
+                edge
+                for edge in branch
+                if not (isinstance(edge, dict) and edge.get("node") == target)
+            ]
+            if len(filtered) != len(branch):
+                removed = True
+            new_branches.append(filtered)
+        updated[conn_type] = new_branches
+    if not removed:
+        raise PatchApplyError(f"remove_edge: no edge {source} -> {target}")
+    connections[source] = updated
+
+
 def apply_patch_ops(workflow: dict, ops: list[PatchOp]) -> dict:
     """Apply a list of patch operations to a deep copy of the workflow and return it."""
     patched = copy.deepcopy(workflow)
@@ -305,6 +330,10 @@ def apply_patch_ops(workflow: dict, ops: list[PatchOp]) -> dict:
             if not op.node or not op.from_ or not op.to:
                 raise PatchApplyError("replace_in_params: 'node', 'from' and 'to' are required")
             replace_in_params(patched, op.node, op.from_, op.to)
+        elif op.op == "remove_edge":
+            if not op.from_ or not op.to:
+                raise PatchApplyError("remove_edge: 'from' and 'to' are required")
+            remove_edge(patched, op.from_, op.to)
         else:
             raise PatchApplyError(f"Unsupported patch operation: {op.op}")
     return patched

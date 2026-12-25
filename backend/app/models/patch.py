@@ -29,6 +29,7 @@ class PatchOp(BaseModel):
         "rewrite_refs",
         "set_param",
         "replace_in_params",
+        "remove_edge",
     ]
     node: str | None = None
     nodes: list[str] | None = None
