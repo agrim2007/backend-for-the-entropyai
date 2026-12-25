@@ -45,6 +45,7 @@ def test_workflow_detail_and_listing(client):
     run = next(run for run in listed if run["run_id"] == started["run_id"])
     assert run["attempts"][0]["results"], "attempt results include all fixtures for the UI"
     assert all("reasons" in result for result in run["attempts"][0]["results"])
+    assert run["candidate_workflow"]["nodes"], "patched candidate workflow is returned for the UI graph"
 
 
 def test_apply_then_rollback_removes_inactive_copy(client, settings):
@@ -67,6 +68,13 @@ def test_apply_then_rollback_removes_inactive_copy(client, settings):
     assert stored_pr["status"] == "APPLIED"
     assert stored_pr["approval_id"] == approval["approval_id"]
     assert stored_pr["apply_result"]["target_workflow_id"] == applied["target_workflow_id"]
+
+    verify = client.post(f"/api/pull-requests/{pr['pr_id']}/verify", json={"actor": "agrim"})
+    assert verify.status_code == 200
+    verify_body = verify.json()
+    assert verify_body["verified"] is True
+    assert verify_body["observed_hash"] == applied["after_hash"]
+    assert verify_body["target_workflow_id"] == applied["target_workflow_id"]
 
     rolled = client.post(f"/api/pull-requests/{pr['pr_id']}/rollback", json={"actor": "agrim"})
     assert rolled.status_code == 200

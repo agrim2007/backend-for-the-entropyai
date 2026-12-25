@@ -150,6 +150,39 @@ class Applier:
         self.store.update_pull_request_payload(pr["pr_id"], {"apply_result": result.model_dump()})
         return result
 
+    def verify_applied(self, pr_id: str, actor: str = "human") -> dict:
+        """Re-fetch the written target and compare its hash with the recorded after_hash."""
+        pr = self.store.get_pull_request(pr_id)
+        if pr is None:
+            raise ValidationError(f"Pull request '{pr_id}' not found")
+        applied = pr.get("apply_result") or {}
+        target_id = applied.get("target_workflow_id")
+        if not target_id:
+            raise ValidationError("No applied copy recorded for this pull request")
+        expected = str(applied.get("after_hash", ""))
+        fetched = self.source.get_workflow(target_id)
+        observed = canonical_hash(fetched)
+        verified = observed == expected
+        audit_id = self.store.add_audit(
+            actor=actor,
+            action="verify",
+            workflow_id=pr["workflow_id"],
+            patch_id=pr["patch"]["patch_id"],
+            before_hash=expected,
+            after_hash=observed,
+            result="VERIFIED" if verified else "MISMATCH",
+        )
+        return {
+            "pr_id": pr_id,
+            "target_workflow_id": target_id,
+            "target_name": str(fetched.get("name", "")),
+            "active": bool(fetched.get("active", False)),
+            "expected_hash": expected,
+            "observed_hash": observed,
+            "verified": verified,
+            "audit_id": audit_id,
+        }
+
     def rollback(self, pr_id: str, actor: str = "human") -> dict:
         """Undo an applied write: delete the Mode A copy or restore the Mode B backup."""
         from app.errors import NotFoundError, ValidationError

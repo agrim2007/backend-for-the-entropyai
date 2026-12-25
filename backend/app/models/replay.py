@@ -130,6 +130,7 @@ class RepairRunResponse(BaseModel):
     final: Literal["PASSED", "FAILED"] | None = None
     final_reason: str = ""
     patch: Patch | None = None
+    candidate_workflow: dict | None = None
     attempts: list[RepairAttemptRecord] = Field(default_factory=list)
     repair_summary: ReplayOutcome | None = None
     heldout_summary: ReplayOutcome | None = None

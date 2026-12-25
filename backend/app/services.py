@@ -508,6 +508,14 @@ class EntropyAIService:
                 }
             except PatchApplyError:
                 fairness = None
+        candidate_workflow = None
+        if final_patch is not None:
+            try:
+                from app.patches.ops import apply_patch_to_original
+
+                candidate_workflow = apply_patch_to_original(context.redacted, final_patch.ops)
+            except Exception:
+                candidate_workflow = None
         if final_patch is not None:
             self.store.save_patch(
                 workflow_id,
@@ -524,6 +532,7 @@ class EntropyAIService:
             final=result.final,
             final_reason=result.reason,
             patch=final_patch,
+            candidate_workflow=candidate_workflow,
             attempts=result.attempts,
             repair_summary=result.repair_summary,
             heldout_summary=result.heldout_summary,
@@ -705,6 +714,11 @@ class EntropyAIService:
         """Roll back an applied pull request (delete Mode A copy or restore Mode B backup)."""
         applier = Applier(self.source, self.store, self.settings)
         return applier.rollback(pr_id, actor=actor)
+
+    def verify_applied(self, pr_id: str, actor: str = "human") -> dict:
+        """Re-fetch an applied copy and compare its hash against the recorded after_hash."""
+        applier = Applier(self.source, self.store, self.settings)
+        return applier.verify_applied(pr_id, actor=actor)
 
     def get_report(self, pr_id: str) -> ReportResponse:
         """Build the one-page Approval Report data and printable HTML."""

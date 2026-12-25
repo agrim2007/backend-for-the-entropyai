@@ -14,6 +14,10 @@ class CreatePullRequestBody(BaseModel):
     repair_run_id: str
 
 
+class VerifyRequestBody(BaseModel):
+    actor: str = "human"
+
+
 @router.post("/pull-requests", response_model=PullRequestModel, status_code=201)
 def create_pull_request(
     body: CreatePullRequestBody, service: EntropyAIService = Depends(get_service)
@@ -46,6 +50,16 @@ def approve_pull_request(
 
 class RollbackRequest(BaseModel):
     actor: str = "human"
+
+
+@router.post("/pull-requests/{pr_id}/verify")
+def verify_pull_request(
+    pr_id: str,
+    body: VerifyRequestBody | None = None,
+    service: EntropyAIService = Depends(get_service),
+) -> dict:
+    """Re-fetch the applied copy and compare its hash against the recorded after_hash."""
+    return service.verify_applied(pr_id, actor=(body.actor if body else "human"))
 
 
 @router.post("/pull-requests/{pr_id}/rollback")
