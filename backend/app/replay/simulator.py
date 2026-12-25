@@ -19,6 +19,7 @@ class SimulationResult:
     output: dict = field(default_factory=dict)
     side_effects: list[dict] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    per_node_outputs: dict = field(default_factory=dict)
 
 
 def field_for_member(name: str) -> str | None:

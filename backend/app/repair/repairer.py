@@ -59,8 +59,9 @@ def _diverging_node_names(workflow: dict, failures: list[FixtureResult]) -> set[
         diverging_fields.update(failure.diverging_fields)
     nodes: set[str] = set()
     for field in diverging_fields:
+        lowered_field = field.lower()
         for node in workflow.get("nodes", []):
-            if field_for_member(node["name"]) == field or node["name"].lower() in field:
+            if field_for_member(node["name"]) == field or node["name"].lower() in lowered_field:
                 nodes.add(node["name"])
         hint = FIELD_TO_NODE_HINT.get(field)
         if hint:

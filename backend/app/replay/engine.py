@@ -10,6 +10,7 @@ from app.models.replay import Fixture, FixtureResult, ReplayOutcome
 from app.patches.ops import apply_patch_ops, validate_patched_workflow
 from app.repair.llm_client import LLMClient
 from app.replay.comparator import compare_fixture
+from app.replay.generic import compare_generic, is_structured_fixture, simulate_generic
 from app.replay.simulator import simulate_workflow
 
 
@@ -62,18 +63,24 @@ def replay_workflow(
         live_outputs: dict[str, dict] | None = None
         if mode == "live" and llm_client is not None:
             live_outputs, variance = _live_merged_outputs(candidate_workflow, fixture, llm_client)
-        simulation = simulate_workflow(
-            base_workflow, candidate_workflow, fixture, live_merged_outputs=live_outputs
-        )
-        results.append(
-            compare_fixture(
-                fixture,
-                simulation.output,
-                simulation.side_effects,
-                simulation.errors,
-                tolerance=tolerance,
+        if is_structured_fixture(fixture):
+            simulation = simulate_workflow(
+                base_workflow, candidate_workflow, fixture, live_merged_outputs=live_outputs
             )
-        )
+            results.append(
+                compare_fixture(
+                    fixture,
+                    simulation.output,
+                    simulation.side_effects,
+                    simulation.errors,
+                    tolerance=tolerance,
+                )
+            )
+        else:
+            simulation = simulate_generic(
+                base_workflow, candidate_workflow, fixture, live_merged_outputs=live_outputs
+            )
+            results.append(compare_generic(fixture, simulation, tolerance=tolerance))
     passed = sum(1 for result in results if result.passed)
     failed = len(results) - passed
     return ReplayOutcome(

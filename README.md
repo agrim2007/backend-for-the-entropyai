@@ -126,6 +126,34 @@ backend/app/
 
 ---
 
+## Using your own n8n workflow (any acyclic workflow)
+
+Fill in the root **`.env`** file with your keys (it is git-ignored; `config.py` loads it at startup):
+
+- **Easiest (no keys):** export the workflow JSON from n8n (workflow menu -> Download) and save it as `data/workflows/my_workflow.json` with an `"id"`, `"name"` and `"versionId"`. Keep `SOURCE_MODE=file`, `TRACE_MODE=synthetic`, `REPLAY_MODE=mock`.
+- **Live n8n:** set `SOURCE_MODE=rest`, `TRACE_MODE=rest`, `N8N_BASE_URL`, `N8N_API_KEY` (or `SOURCE_MODE=mcp`, `N8N_MCP_URL`, `N8N_MCP_TOKEN`). Executions pull real per-node outputs when n8n saves them.
+- **Live LLM evaluation:** set `REPLAY_MODE=live`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and add the provider host to `LLM_PROXY_ALLOWLIST`. Live mode actually re-runs merged prompts (temperature 0, 3 runs, variance reported) instead of assuming equivalence.
+
+Then run the same endpoints with `"workflow_id"` = your workflow's id:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/analyze          -d '{"workflow_id":"my_workflow"}'
+curl -X POST http://127.0.0.1:8000/api/patches/propose  -d '{"workflow_id":"my_workflow","strategy":"consolidate"}'
+curl -X POST http://127.0.0.1:8000/api/repair-runs      -d '{"workflow_id":"my_workflow"}'
+```
+
+What is automatic for **any** workflow the backend has not seen:
+
+- **Fixtures:** derived from the workflow's own executions (real traces when available, synthetic otherwise) and cached under `data/fixtures/auto/<workflow_id>/` with a deterministic 2/3 repair + 1/3 held-out hash split. No hand-written fixtures needed.
+- **Replay:** generic simulator compares sink-node outputs, LLM node outputs (prompt changes shift scores), merged-member outputs, stubbed side effects and new errors using the same five pass criteria. In mock mode a merged LLM call is assumed equivalent to its parts (structure + side effects verified); switch to `REPLAY_MODE=live` to actually test the merged call.
+- **Self-repair:** rule-based repairer un-merges the diverging node or steps back conservatively (max 3 attempts); optional LLM repairer when `LLM_*` is configured.
+- **Validator:** mutations locate their targets dynamically (last side-effect node, first db write, first scoring LLM, etc.); cases that do not apply to a workflow are reported as not caught — the real `caught/10` is always reported as-is.
+- **PR + Applier:** approval gate, stale-version abort, backup, verify-after-write, rollback work identically.
+
+The demo recruitment workflow keeps its scripted fixtures and scripted drift story; the generic path is covered by `backend/tests/test_unseen_workflow.py` (a brand-new "Invoice Intake" workflow run end to end: analyze -> patch -> auto fixtures -> repair -> validator -> PR -> approve -> apply).
+
+---
+
 ## Sources and modes
 
 | Env var | Values | Notes |
@@ -158,7 +186,7 @@ n8n MCP tool names and REST field names are unverified assumptions from the spec
 - `data/snapshots/recruitment_snapshot.json`: cached redacted workflow + traces for fully offline analysis.
 - `n8n/entropyai_template.json`: bonus connector template calling `/api/analyze`.
 - `backend/scripts/generate_data.py`: regenerates all sample data deterministically.
-- `backend/tests/`: 60 tests covering score formula, cycle detection, ops + dangling check, comparator criteria, held-out isolation, repair loop repeatability, validator suite, applier (stale / rollback / never activates), redaction, sources, and the full API demo flow.
+- `backend/tests/`: 62 tests covering score formula, cycle detection, ops + dangling check, comparator criteria, held-out isolation, repair loop repeatability, validator suite, applier (stale / rollback / never activates), redaction, sources, and the full API demo flow.
 
 ## Known limits (honest)
 

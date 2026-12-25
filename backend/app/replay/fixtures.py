@@ -32,3 +32,41 @@ def load_heldout_fixtures(settings: Settings) -> list[Fixture]:
 def load_fixtures(settings: Settings) -> list[Fixture]:
     """Load repair-set fixtures followed by held-out fixtures."""
     return load_repair_fixtures(settings) + load_heldout_fixtures(settings)
+
+
+def load_or_generate_fixtures(
+    settings: Settings,
+    workflow_id: str,
+    workflow: dict,
+    traces: list,
+    trace_source: str = "synthetic",
+) -> list[Fixture]:
+    """Return repair + held-out fixtures for any workflow.
+
+    The demo workflow uses the scripted fixture set in data/fixtures; every other workflow gets
+    fixtures derived automatically from its executions and cached under data/fixtures/auto/.
+    """
+    from app.replay.generic import generate_auto_fixtures
+
+    if workflow_id == "wf_recruitment":
+        fixtures = load_fixtures(settings)
+        if fixtures:
+            return fixtures
+    repair, heldout = generate_auto_fixtures(workflow, traces, trace_source)
+    auto_dir = settings.fixtures_dir / "auto" / workflow_id
+    for split, items in (("repair", repair), ("heldout", heldout)):
+        directory = auto_dir / split
+        if directory.exists():
+            for old in directory.glob("*.json"):
+                old.unlink()
+        directory.mkdir(parents=True, exist_ok=True)
+        for fixture in items:
+            payload = fixture.model_dump()
+            payload["split"] = "repair" if split == "repair" else "heldout"
+            (directory / f"{fixture.id}.json").write_text(
+                json.dumps(payload, indent=2), encoding="utf-8"
+            )
+    return [
+        fixture.model_copy(update={"split": "repair" if index < len(repair) else "heldout"})
+        for index, fixture in enumerate(repair + heldout)
+    ]

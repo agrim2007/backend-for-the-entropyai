@@ -53,7 +53,7 @@ from app.repair.loop import run_repair_loop
 from app.repair.repairer import get_repairer
 from app.replay.engine import replay_patch
 from app.replay.fairness import check_fairness, load_fairness_pairs
-from app.replay.fixtures import load_fixtures, load_heldout_fixtures, load_repair_fixtures
+from app.replay.fixtures import load_or_generate_fixtures
 from app.report.builder import build_report, render_report_html
 from app.sandbox import estimate_what_if
 from app.sources.factory import create_workflow_source
@@ -78,6 +78,7 @@ class AnalysisContext:
     trace_source: str = "synthetic"
     note: str = ""
     version: str = ""
+    traces: list = field(default_factory=list)
 
 
 class EntropyAIService:
@@ -150,6 +151,15 @@ class EntropyAIService:
             trace_source=trace_result.trace_source,
             note=trace_result.note,
             version=version_marker(redacted),
+            traces=trace_result.traces,
+        )
+
+    def _fixtures_for(
+        self, workflow_id: str, redacted: dict, traces: list, trace_source: str
+    ) -> list[Fixture]:
+        """Fixtures for any workflow: scripted demo fixtures or auto-derived from executions."""
+        return load_or_generate_fixtures(
+            self.settings, workflow_id, redacted, traces, trace_source
         )
 
     def _context_from_stored(self, analysis: dict) -> AnalysisContext:
@@ -292,12 +302,14 @@ class EntropyAIService:
         workflow = redact_data(self.source.get_workflow(workflow_id))
         patch = Patch.model_validate(patch_row)
         split = run.get("split", "all")
-        if split == "repair":
-            fixtures = load_repair_fixtures(self.settings)
-        elif split == "heldout":
-            fixtures = load_heldout_fixtures(self.settings)
+        trace_result = load_traces(self.settings, self.source, workflow_id, workflow)
+        all_fixtures = self._fixtures_for(
+            workflow_id, workflow, trace_result.traces, trace_result.trace_source
+        )
+        if split in ("repair", "heldout"):
+            fixtures = [fixture for fixture in all_fixtures if fixture.split == split]
         else:
-            fixtures = load_fixtures(self.settings)
+            fixtures = all_fixtures
         outcome = replay_patch(
             workflow,
             patch,
@@ -356,9 +368,17 @@ class EntropyAIService:
             raise NotFoundError(f"Repair run '{run_id}' not found")
         workflow_id = run["workflow_id"]
         context = self._build_context(workflow_id)
-        repair_fixtures: list[Fixture] = load_repair_fixtures(self.settings)
-        heldout_fixtures: list[Fixture] = load_heldout_fixtures(self.settings)
-        pairs = load_fairness_pairs(self.settings)
+        all_fixtures = self._fixtures_for(
+            workflow_id, context.redacted, context.traces, context.trace_source
+        )
+        repair_fixtures = [fixture for fixture in all_fixtures if fixture.split == "repair"]
+        heldout_fixtures = [fixture for fixture in all_fixtures if fixture.split == "heldout"]
+        if not repair_fixtures or not heldout_fixtures:
+            raise ValidationError(
+                "Not enough execution traces to build fixtures for this workflow",
+                details={"repair": len(repair_fixtures), "heldout": len(heldout_fixtures)},
+            )
+        pairs = load_fairness_pairs(self.settings) if workflow_id == "wf_recruitment" else []
         score_before = context.score
         initial_patch = propose_patch(context.redacted, context.findings, strategy)
         repairer = get_repairer(self.settings)
@@ -380,7 +400,11 @@ class EntropyAIService:
         report_metrics: dict = {}
         if final_patch is not None:
             try:
-                fairness = check_fairness(context.redacted, final_patch, pairs, self.settings)
+                fairness = (
+                    check_fairness(context.redacted, final_patch, pairs, self.settings)
+                    if pairs
+                    else None
+                )
                 patched, score_after, llm_before, llm_after, cost_before, cost_after = estimate_after(
                     context.redacted,
                     final_patch.ops,
@@ -450,10 +474,13 @@ class EntropyAIService:
     # -- validator ----------------------------------------------------------------
     def run_validator(self, workflow_id: str = "wf_recruitment") -> ValidatorRunResponse:
         """Run the 10 bad-patch validator suite and store the honest result."""
-        original = self.source.get_workflow(workflow_id)
-        workflow = redact_data(original)
-        fixtures = load_fixtures(self.settings)
-        result = run_validator_suite(workflow, fixtures, self.settings)
+        context = self._build_context(workflow_id)
+        if context.scope_status != "OK":
+            raise OutOfScopeError(details={"workflow_id": workflow_id})
+        fixtures = self._fixtures_for(
+            workflow_id, context.redacted, context.traces, context.trace_source
+        )
+        result = run_validator_suite(context.redacted, fixtures, self.settings)
         result.workflow_id = workflow_id
         self.store.save_validator_run(result.model_dump())
         return result
